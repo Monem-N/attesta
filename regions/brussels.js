@@ -1,6 +1,6 @@
 // Brussels — attestation de contrôle périodique PEB (data prep; no self-generated PDF except solid fuel)
 import {fmt} from './wallonia.js';
-import {isValidDate,scalarText} from '../input-validation.js';
+import {isValidDate,scalarText} from '../validation-scalars.js';
 const F = (key,label,type='text',extra={}) => ({key,label,type,...extra});
 const req = f => ({...f,required:true});
 const addMonths=(date,months)=>{
@@ -22,7 +22,6 @@ export const brussels = {
   rule: '#b23a2b',
   lang: 'fr',
   output: 'json',
-  background: 'assets/br-solid-fuel-model.pdf',
   encoder: 'https://peb-epb.brussels/att-frontoffice/pwa/index.html',
 
   rules: {

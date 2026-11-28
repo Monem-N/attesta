@@ -1,8 +1,6 @@
 <!DOCTYPE html>
 <html lang="nl"><head><meta charset="utf-8">
 <title>Verbrandingsattest — Vlaanderen</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
   @page{size:A4;margin:0}
   *{box-sizing:border-box}
@@ -57,7 +55,7 @@
       <span class="opt"><span class="cb" data-tick="techCategory:TV">☐</span>TV</span>
       <span class="opt"><span class="cb" data-tick="techCategory:VA">☐</span>VA+</span>
       <span class="opt"><span class="cb" data-tick="techCategory:geschoold">☐</span>Geschoold vakman (vaste brandstof)</span></td></tr>
-    <tr><td class="k">E-mail</td><td class="v">{{techPhone}}</td><td class="k">Telefoon</td><td></td></tr>
+    <tr><td class="k">Telefoon / e-mail</td><td class="v">{{techPhone}}</td><td class="k"></td><td></td></tr>
   </table>
 
   <div class="h2">Klant</div>
@@ -112,7 +110,7 @@
   <div class="small" style="margin-bottom:1mm">De afdruk(ken) van het elektronische meettoestel moeten aan dit attest worden bevestigd. &nbsp; <span class="opt"><span class="cb">☐</span>Laaglast</span><span class="opt"><span class="cb">☐</span>Hooglast</span></div>
   <table class="perf">
     <tr><th style="text-align:left">Parameter</th><th>Eenheid</th><th>Brandstof</th><th>Proef I</th><th>OK/Niet OK</th><th>Proef II</th><th>OK/Niet OK</th></tr>
-    <tr><td class="l">Performances minimales (10) — {{waCategory}}</td><td></td><td></td><td class="v">{{lim_net}}</td><td></td><td class="v">{{lim_net}}</td><td></td></tr>
+    <tr><td class="l">Minimale prestaties (10) — {{waCategory}}</td><td></td><td></td><td class="v">{{lim_net}}</td><td></td><td class="v">{{lim_net}}</td><td></td></tr>
     <tr><td class="l">Keteltemperatuur</td><td>°C</td><td>1,2</td><td class="v">{{ketelTemp}}</td><td>—</td><td></td><td>—</td></tr>
     <tr><td class="l">Sproeier: merk en type</td><td></td><td>1</td><td class="v">{{nozzleMake}}</td><td>—</td><td></td><td>—</td></tr>
     <tr><td class="l">Sproeier: debiet</td><td></td><td>1</td><td class="v">{{nozzleFlow}}</td><td>—</td><td></td><td>—</td></tr>
@@ -171,16 +169,16 @@
   </table>
   <div class="h2">Reiniging en controle rookgasafvoerkanaal</div>
   <table>
-    <tr><td><span class="cb" data-tick="clean_flue:vegen">☐</span>Vegen rookgasafvoerkanaal en verbindingsstukken</td></tr>
-    <tr><td><span class="cb" data-tick="clean_flue:nazicht">☐</span>Nazicht goede werking</td></tr>
-    <tr><td><span class="cb" data-tick="clean_flue:terugslag">☐</span>Controle terugslag (terugslagmelder)</td></tr>
+    <tr><td><span class="cb" data-tick="cleanFlueSweep:oui">☐</span>Vegen rookgasafvoerkanaal en verbindingsstukken</td></tr>
+    <tr><td><span class="cb" data-tick="cleanFlueCheck:oui">☐</span>Nazicht goede werking</td></tr>
+    <tr><td><span class="cb" data-tick="cleanFlueBackflow:oui">☐</span>Controle terugslag (terugslagmelder)</td></tr>
   </table>
   <div class="h2">Reiniging van het stooktoestel</div>
   <table>
-    <tr><td><span class="cb" data-tick="clean_appliance:ontstoffing">☐</span>Ontstoffing</td></tr>
-    <tr><td><span class="cb" data-tick="clean_appliance:filter">☐</span>Reiniging filters</td></tr>
-    <tr><td><span class="cb" data-tick="clean_appliance:ketel">☐</span>Reiniging ketel / warmtewisselaar</td></tr>
-    <tr><td><span class="cb" data-tick="clean_appliance:brander">☐</span>Reiniging brander</td></tr>
+    <tr><td><span class="cb" data-tick="cleanApplianceDust:oui">☐</span>Ontstoffing</td></tr>
+    <tr><td><span class="cb" data-tick="cleanApplianceFilter:oui">☐</span>Reiniging filters</td></tr>
+    <tr><td><span class="cb" data-tick="cleanApplianceBoiler:oui">☐</span>Reiniging ketel / warmtewisselaar</td></tr>
+    <tr><td><span class="cb" data-tick="cleanApplianceBurner:oui">☐</span>Reiniging brander</td></tr>
     <tr><td class="k">Andere opmerkingen</td><td>{{remarks}}</td></tr>
     <tr><td class="k">Eerstvolgende reiniging vóór</td><td class="v">{{nextCleaning}}</td><td class="k">Eerstvolgende controle kanaal vóór</td><td class="v">{{nextCleaning}}</td></tr>
   </table>
@@ -241,7 +239,7 @@
     <tr><td>Stooktoestel conform</td><td><span class="opt"><span class="cb" data-tick="conformStooktoestel:OK">☐</span>OK</span><span class="opt"><span class="cb" data-tick="conformStooktoestel:Niet OK">☐</span>Niet OK</span></td>
       <td>Rookgasafvoerkanaal conform</td><td><span class="opt"><span class="cb" data-tick="conformRookgas:OK">☐</span>OK</span><span class="opt"><span class="cb" data-tick="conformRookgas:Niet OK">☐</span>Niet OK</span></td></tr>
     <tr><td>Stookplaats conform</td><td><span class="opt"><span class="cb" data-tick="conformStookplaats:OK">☐</span>OK</span><span class="opt"><span class="cb" data-tick="conformStookplaats:Niet OK">☐</span>Niet OK</span></td>
-      <td>Verbrandingscontrole (afgeleid)</td><td><span class="opt"><span class="cb" data-tick="v_overall:OK">☐</span>OK</span><span class="opt"><span class="cb" data-tick="v_overall:Niet OK">☐</span>Niet OK</span></td></tr>
+      <td>Verbrandingscontrole</td><td><span class="opt"><span class="cb" data-tick="conformVerbranding:OK">☐</span>OK</span><span class="opt"><span class="cb" data-tick="conformVerbranding:Niet OK">☐</span>Niet OK</span></td></tr>
     <tr><td class="k">Gebreken / maatregelen</td><td colspan="3">{{defects}}</td></tr>
     <tr><td class="k">Eerstvolgende onderhoud vóór</td><td class="v">{{nextDueDate}}</td><td class="k">VEKA referentie</td><td class="v">{{vekaRef}}</td></tr>
   </table>

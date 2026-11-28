@@ -30,8 +30,8 @@ import {LEGACY_MAPS} from '../regions/legacy-maps.js';
 test('Brussels print normalises case when matching data-tick options',()=>{
   const template='<html><body><i data-tick="conformity:CONFORME"></i><i data-tick="conformity:non conforme"></i></body></html>';
   const out=renderBrusselsPrintHtml({region:'brussels',data:{fuel:'Solide',conformity:'CONFORME'}},template);
-  assert.ok(out.includes('data-tick="conformity:CONFORME" class="on">✓'),out);
-  assert.ok(out.includes('data-tick="conformity:non conforme"></i>'),out);
+  assert.ok(out.includes('data-tick="conformity:CONFORME" class="on">☒'),out);
+  assert.ok(out.includes('data-tick="conformity:non conforme">☐'),out);
   assert.equal(parsedDocs.length>0,true);
 });
 
@@ -69,6 +69,22 @@ test('Brussels print tolerates malformed persisted scalars',()=>{
   const poison={toString:null};
   assert.doesNotThrow(()=>buildBrusselsHtml({data:{controlDate:poison,conformity:poison,fuel:poison}}));
   assert.equal(selectedOption('fuel',poison),null);
+});
+
+test('the CO requirement does not duplicate the safety-device answer',()=>{
+  const tpl=fs.readFileSync(new URL('../brussels.html',import.meta.url),'utf8');
+  const coRow=tpl.split('\n').find(l=>l.includes("CO dans l'air ambiant"));
+  assert.ok(coRow&&!coRow.includes('data-tick'),coRow);
+  assert.equal((tpl.match(/data-tick="safety:/g)||[]).length,2);
+});
+
+test('the page-3 summary shows real captured fields',()=>{
+  const tpl=fs.readFileSync(new URL('../brussels.html',import.meta.url),'utf8');
+  assert.match(tpl,/\{\{derogation\}\}/);
+  assert.match(tpl,/\{\{tickets\}\}/);
+  assert.match(tpl,/Causes \/ recommandations/);
+  assert.doesNotMatch(tpl,/\{\{remarks\}\}/);
+  assert.equal(valueFor({derogation:'OUI',tickets:['a.pdf','b.pdf']},'tickets'),'a.pdf, b.pdf');
 });
 
 test('Brussels print uses the same CO unit as the measurement input',()=>{

@@ -1,6 +1,6 @@
 // Data-driven print view for the Flanders attestation (2 A4 pages).
 // Token injection + exclusive ticks + category-based verdicts + conditional page 2.
-import {flanders} from './regions/flanders.js';
+import {modelForDocument,nextDueForModel} from './regions/flanders.js';
 import {categoryFor,computeVerdicts} from './regions/flanders-criteria.js';
 import {scalarText} from './input-validation.js';
 import {signatureFor,applySignatureToDocument} from './signature.js';
@@ -46,6 +46,12 @@ export function valueFor(data, key) {
 // Ordered, exclusive option rules (first match wins).
 const RULES = {
   techCategory: [['geschoold', /geschoold|vast/i], ['va', /^va\+?$|verwarmingsaannemer/i], ['tv', /^tv|vloeib/i], ['gv', /^gv|gasvorm/i]],
+  // Template option names differ from the canonical wizard field names.
+  gastype: [['aardgas', /aardgas/i], ['lpg', /propaan|butaan|lpg/i], ['andere', /./]],
+  solidtype: [['pellets', /pellets/i], ['houtblokken', /blokken|hout/i], ['andere', /./]],
+  // "air pulsed" is the canonical wizard value for the common GP A gas case
+  // and corresponds to the ventilator burner row on the official form.
+  burnerType: [['gii', /ventilator|gii|air|puls/i], ['niet-premix', /non[ -]?premix|^unit$/i], ['premix', /premix/i]],
   fuel: [['vast', /^vast/i], ['vloeibaar', /^vloeib/i], ['gasvormig', /^gasvorm/i]],
   central: [['ja', /^ja/i], ['nee', /^nee/i]],
   type: [['b', /^b$/i], ['c', /^c$/i]],
@@ -58,10 +64,20 @@ const RULES = {
   conformVerbranding: [['OK', /^ok/i], ['Niet OK', /niet ok/i]],
 };
 
+// The official template uses different data-tick field names for a few rows.
+const TICK_ALIAS = {gastype:'gas', solidtype:'solidType', burnerType:'unitOrPulsed'};
+export function tickDataValue(field, data) {
+  const key = TICK_ALIAS[field] || field;
+  return data[key];
+}
+
 export function selectedOption(field, value) {
+  if (value === true) return 'oui';
+  if (value === false) return 'non';
   if (value == null || value === '') return null;
   const v = scalarText(value).trim();
   if (/^(OK|Niet OK)$/i.test(v)) return v;
+  if (/^(oui|non)$/i.test(v)) return v.toLowerCase();
   const rules = RULES[field]; if (!rules) return null;
   const hit = rules.find(([, re]) => re.test(v));
   return hit ? hit[0] : null;
@@ -74,8 +90,11 @@ export function buildFlandersHtml(state) {
   delete data.nextDueDate;
   delete data.nextCleaning;
   if (data.controlDate) {
-    try { data.nextDueDate = fmtDots(toISO(flanders.rules.nextDue(data.controlDate, data).date)); } catch (e) {}
-    try { data.nextCleaning = fmtDots(toISO(flanders.rules.nextCleaning(data.controlDate, data))); } catch (e) {}
+    // The printing path is the shipped output: use the same model-aware
+    // deadline selector as the UI preview and buildAttestation().
+    const model = modelForDocument(data.document);
+    try { data.nextDueDate = fmtDots(toISO(nextDueForModel(model, data.controlDate, data).date)); } catch (e) {}
+    try { data.nextCleaning = fmtDots(toISO(nextDueForModel('fl-reiniging', data.controlDate, data).date)); } catch (e) {}
   }
   // Computed verdicts are never persisted authority. Remove stale v_* values
   // before merging a fresh, possibly incomplete result.
@@ -108,14 +127,15 @@ export function renderFlandersPrintHtml(state, templateHtml, signature) {
   const winners = {};
   doc.querySelectorAll('[data-tick]').forEach(el => {
     const [field, option] = el.dataset.tick.split(':');
-    if (!(field in winners)) winners[field] = selectedOption(field, data[field]);
+    if (!(field in winners)) winners[field] = selectedOption(field, tickDataValue(field, data));
     const checked = winners[field] != null && norm(winners[field]) === norm(option);
     el.classList.toggle('on', checked);
-    el.textContent = checked ? '✓' : '';
-    el.setAttribute('aria-checked', String(checked));
+    // Static print-only document: keep the glyph as readable text. An explicit
+    // checkbox role without an associated label only announces a bare symbol.
+    el.textContent = checked ? '☒' : '☐';
   });
   // conditional page 2
-  const isKeuring = /Keuringsrapport/i.test(scalarText(data.document));
+  const isKeuring = modelForDocument(data.document)==='fl-keuring';
   doc.querySelectorAll('[data-doc]').forEach(el => {
     const show = el.dataset.doc === (isKeuring ? 'keuring' : 'reiniging');
     el.style.display = show ? '' : 'none';

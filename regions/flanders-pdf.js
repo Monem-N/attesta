@@ -4,7 +4,7 @@
 // A map entry is [pageIndex, x, y]. A paired measurement entry is
 // [pageIndex, xProefI, y, xProefII] and is written from {i, f} values.
 // An entry may also be a function (data) => [pageIndex, x, y].
-import {scalarText} from '../input-validation.js';
+import {scalarText} from '../validation-scalars.js';
 
 const VLA = /vloeibare|TV/i;
 const YES = ['ja', 'oui', 'yes', 'ok', 'goed en veilig', 'conforme'];

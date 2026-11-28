@@ -73,7 +73,7 @@
 
   <div class="h2">Exigences de bon fonctionnement des appareils</div>
   <table>
-    <tr><td class="k">CO dans l'air ambiant</td><td>CO max. mesuré (PPM): <b class="v">{{coAmbient}}</b></td><td style="width:120px"><span class="opt"><span class="cb" data-tick="safety:oui">☐</span>OUI</span><span class="opt"><span class="cb" data-tick="safety:non">☐</span>NON</span></td></tr>
+    <tr><td class="k">CO dans l'air ambiant</td><td>CO max. mesuré (PPM): <b class="v">{{coAmbient}}</b> — conformité à apprécier au regard de la limite du modèle officiel</td><td style="width:120px"></td></tr>
     <tr><td class="k">Dispositifs de sécurité</td><td></td><td><span class="opt"><span class="cb" data-tick="safety:oui">☐</span>OUI</span><span class="opt"><span class="cb" data-tick="safety:non">☐</span>NON</span></td></tr>
     <tr><td class="k">État des conduits d'évacuation</td><td></td><td><span class="opt"><span class="cb" data-tick="flueState:oui">☐</span>OUI</span><span class="opt"><span class="cb" data-tick="flueState:non">☐</span>NON</span></td></tr>
     <tr><td class="k">Orifices de mesure</td><td></td><td><span class="opt"><span class="cb" data-tick="orifices:oui">☐</span>OUI</span><span class="opt"><span class="cb" data-tick="orifices:non">☐</span>NON</span></td></tr>
@@ -123,16 +123,11 @@
 <div class="sheet">
   <div class="mast"><img src="assets/br-logo-5.png" alt=""><div class="no">N° attestation : {{attestNumber}}</div></div>
   <div class="rule"></div>
-  <div class="h2">Remarques</div>
-  <div class="h3">Remarques par rapport à d'autres réglementations</div>
-  <div class="small">{{remarks}}</div>
-  <div class="h3">Défauts éliminés pendant cette intervention</div>
+  <div class="h2">Remarques et mesures</div>
+  <div class="h3">Causes / recommandations</div>
   <div class="small">{{defects}}</div>
-  <div class="h3">Défauts non éliminés / mesures à prendre</div>
-  <div class="small"></div>
-  <div class="h3">Autres remarques du professionnel</div>
-  <div class="small"></div>
-  <div class="h3">Pièces jointes</div>
+  <div class="h3">Pièces jointes et dérogation</div>
+  <div class="small">Dérogation accordée : <b>{{derogation}}</b> · Tickets mesures joint : <b>{{tickets}}</b></div>
   <div class="small">Annexe ≥ 1000 kW : <b>{{annex1mw}}</b> · Carnet de bord (5 ans) : <b>{{logbook}}</b></div>
   <div class="foot"><span>Attestation PEB — Bruxelles</span><span>Page 3 sur 4</span></div>
 </div>

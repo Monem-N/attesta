@@ -47,6 +47,37 @@ test('the 30/05/2017 reclassification promotes B categories to A',()=>{
   assert.equal(categoryFor({...old, controlDate:'2017-05-30'}).code,'LP A');
 });
 
+test('the 30/05/2017 reclassification applies A limits, not just an A label',()=>{
+  // The official note reclassifies the generator, so the A row's performance
+  // criteria apply as well. Relabelling alone would issue a false "OK".
+  const old = {...base, fuel:'Gazeux', year:1990, unitOrPulsed:'air pulsé'};
+  const before = categoryFor({...old, controlDate:'2017-05-29'});
+  const after  = categoryFor({...old, controlDate:'2017-05-30'});
+  assert.equal(before.code,'GP B');
+  assert.equal(after.code,'GP A');
+  assert.equal(after.limits.co.max,110);          // GP B allowed 150
+  assert.equal(after.limits.flueTemp.max,200);    // GP B allowed 220
+  assert.equal(after.limits.co2.min,8.5);         // GP B required 7.5
+  assert.equal(after.limits.efficiency.min,90);   // GP B required 88
+  const readings = {co:'130',flueTemp:'210',co2:'8',efficiency:'89'};
+  assert.equal(evaluateCriteria({...old, controlDate:'2017-05-29',...readings}).globalResult,'OK');
+  assert.equal(evaluateCriteria({...old, controlDate:'2017-05-30',...readings}).globalResult,'non OK');
+});
+
+test('the 2017 reclassification is family-wide, including C and D rows',()=>{
+  const old={...base,fuel:'Liquide',year:1980};
+  assert.equal(categoryFor({...old,controlDate:'2017-05-29'}).code,'LP C');
+  const promoted=categoryFor({...old,controlDate:'2026-01-31'});
+  assert.equal(promoted.code,'LP A');
+  assert.equal(promoted.limits.co2.min,12);
+  assert.equal(promoted.limits.smoke.max,1);
+  assert.equal(promoted.limits.o2.max,4.4);
+  assert.equal(promoted.limits.efficiency.min,90);
+  const readings={co2:'10.5',smoke:'2',efficiency:'86',co:'100',o2:'5'};
+  assert.equal(evaluateCriteria({...old,controlDate:'2017-05-29',...readings}).globalResult,'OK');
+  assert.equal(evaluateCriteria({...old,controlDate:'2026-01-31',...readings}).globalResult,'non OK');
+});
+
 test('butane and propane add 15 mg/kWh to the CO limit and suffix the code',()=>{
   const butane = categoryFor({...base, fuel:'Gazeux', fuelDetail:'Butane'});
   assert.equal(butane.code,'GP A B');

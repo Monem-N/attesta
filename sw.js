@@ -1,14 +1,15 @@
-const CACHE='attesta-v21';
-// Marker written only when every precached asset landed. `activate` keeps the
-// previous cache when it is missing, so a flaky install cannot destroy offline.
+const CACHE='attesta-v26';
+// Installs go into a separate staging cache. The previous release's cache is
+// never mutated during install, so a flaky update cannot destroy offline.
+const ACTIVE=`${CACHE}-staging`;
 const COMPLETE_KEY='./.offline-complete';
 const ASSETS=[
-  './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
+  './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./validation-scalars.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
   './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
   './regions/wallonia.js','./regions/flanders.js','./regions/flanders-pdf.js','./regions/wallonia-criteria.js','./regions/flanders-criteria.js',
   './regions/pdf-render.js','./regions/wallonia-pdf.js','./regions/brussels.js',
   './print-wallonia.js','./print-flanders.js','./print-brussels.js',
-  './regions/checkbox-vocab.js','./regions/diag-helper.js','./regions/legacy-maps.js','./regions/wa-template.js',
+  './regions/checkbox-vocab.js','./regions/diag-helper.js','./regions/legacy-maps.js','./regions/models.js','./regions/wa-template.js',
   './wallonia.html','./flanders.html','./brussels.html',
   './vendor/pdf-lib.min.js','./vendor/fontkit.umd.min.js','./vendor/DejaVuSans.ttf',
   // wa-attestation-blank.pdf supplies official pages 5–9 of the Wallonia model.
@@ -19,31 +20,40 @@ const ASSETS=[
   './assets/logos/wallonie.jpg','./assets/logos/dgo4.png','./assets/logos/air-climat.jpg','./assets/br-logo-5.png',
   './assets/template-hashes.json'
 ];
+// The app shell must be complete before an update is allowed to take over.
+// Regional PDFs/logos are best-effort: losing one degrades a document, not boot.
+const OPTIONAL=new Set([
+  './assets/wa-attestation-blank.pdf','./assets/wa-attestation-bg.pdf',
+  './assets/fl-model-verbrandingsattest.pdf','./assets/fl-model-keuringsrapport.pdf',
+  './assets/fl-model-reinigingsattest.pdf','./assets/br-solid-fuel-model.pdf',
+  './assets/br-1mw-annex.pdf','./assets/logos/wallonie.jpg','./assets/logos/dgo4.png',
+  './assets/logos/air-climat.jpg','./assets/br-logo-5.png',
+]);
+const isRequired=url=>!OPTIONAL.has(url);
+
 self.addEventListener('install',e=>{
-  // Bypass the HTTP cache when refreshing the offline copy. A stale module in
-  // Cache Storage otherwise survives a new worker until the next cache bump.
   // Do NOT skipWaiting here: a new version waits so the app can prompt the
   // technician to reload rather than swapping assets mid-job.
-  // Best-effort: cache what we can, retry a failed asset once, and never reject
-  // the whole install — one flaky download on a weak first load must not leave
-  // the app with zero offline capability. Missing assets fall back to the
-  // network (and the offline 503/index fallback) at fetch time.
-  e.waitUntil(caches.open(CACHE).then(async cache=>{
-    // The cache name can be reused when someone edits sw.js without bumping it.
-    // Clear any marker from a previous install before starting, so a partial
-    // re-install can never inherit a stale "complete" state.
+  e.waitUntil((async()=>{
+    const cache=await caches.open(ACTIVE);
+    // Was there a known-good cache before this install? First-ever installs
+    // have nothing to fall back to, so they must stay bootable even if partial.
+    let hadComplete=false;
+    for(const key of await caches.keys()){
+      if(!key.startsWith('attesta-')||key===ACTIVE) continue;
+      if(await (await caches.open(key)).match(COMPLETE_KEY)){ hadComplete=true; break; }
+    }
+    // A partial re-install must never inherit a stale "complete" state.
     await cache.delete(COMPLETE_KEY);
-    // Bound concurrency on weak links: a burst of ~40 reload fetches is itself
-    // a cause of failures. The fetch has its own short timeout; the body write
-    // gets a longer, separate bound so a stalled transfer cannot hang install.
-    const queue=[...ASSETS], results=[];
+    const queue=[...ASSETS], results=new Map(), failures=[];
     const fetchOnce=async url=>{
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),15000);
       let response;
       try{ response=await fetch(url,{cache:'reload',signal:controller.signal}); }
       finally{ clearTimeout(timer); }
-      if(!response.ok) return false;
+      // Non-OK responses are failures too — fetch() resolves for 404/500.
+      if(!response.ok) throw new Error(`HTTP ${response.status}`);
       let putTimer;
       try{
         await Promise.race([
@@ -51,32 +61,69 @@ self.addEventListener('install',e=>{
           new Promise((_resolve,reject)=>{ putTimer=setTimeout(()=>reject(new Error('cache-write-timeout')),30000); }),
         ]);
       }finally{ clearTimeout(putTimer); }
-      return true;
     };
     const worker=async()=>{
       while(queue.length){
         const url=queue.shift();
         let ok=false;
-        try{ ok=await fetchOnce(url); }
-        catch(_){ try{ ok=await fetchOnce(url); }catch(_){ ok=false; } }
-        results.push(ok);
+        try{ ok=await (fetchOnce(url).then(()=>true)); }
+        catch(first){
+          try{ await fetchOnce(url); ok=true; }
+          catch(second){ ok=false; failures.push({url,detail:second?.message||first?.message||'error'}); }
+        }
+        results.set(url,ok);
       }
     };
     await Promise.all(Array.from({length:6},worker));
-    // A partially populated cache must NOT replace the last complete one.
-    if(results.length===ASSETS.length && results.every(Boolean))
+    const requiredMissing=[...results].filter(([url,ok])=>!ok&&isRequired(url)).map(([url])=>url);
+    if(requiredMissing.length){
+      console.warn('[Attesta] offline install incomplete — required assets missing:',
+        requiredMissing.length, failures.slice(0,8));
+      try{
+        // An installing worker controls no clients, so include uncontrolled ones.
+        for(const client of await self.clients.matchAll({includeUncontrolled:true})){
+          // A closing client must not suppress delivery to the remaining tabs.
+          try{ client.postMessage({type:'INSTALL_FAILED',missing:requiredMissing.length}); }
+          catch(_e){ /* client closed between matchAll and postMessage */ }
+        }
+      }catch(_e){ /* no clients to notify */ }
+      if(hadComplete) throw new Error('required precache assets missing');
+      // First install: keep the partial shell so the app can boot online, but
+      // NEVER mark it complete — a partial cache is not a trusted baseline.
+    }
+    if(failures.length)
+      console.warn('[Attesta] optional assets not cached:',failures.length,failures.slice(0,8));
+    if(requiredMissing.length===0)
       await cache.put(COMPLETE_KEY,new Response('complete'));
-  }));
+  })());
 });
 self.addEventListener('message',e=>{
   if(e.data && e.data.type==='SKIP_WAITING') self.skipWaiting();
+  // The worker owns cache names, so privacy purge asks the worker to delete
+  // per-user caches instead of duplicating the naming rule in app.js.
+  if(e.data && e.data.type==='PURGE_USER_DATA'){
+    e.waitUntil((async()=>{
+      let ok=true;
+      try{
+        const keys=await caches.keys();
+        await Promise.all(keys.filter(k=>k.startsWith('attesta-')&&k!==ACTIVE)
+          .map(k=>caches.delete(k)));
+      }catch(error){ ok=false; }
+      for(const client of await self.clients.matchAll({includeUncontrolled:true})){
+        try{ client.postMessage({type:'PURGE_RESULT',ok}); }
+        catch(_e){ /* client closed between matchAll and postMessage */ }
+      }
+    })());
+  }
 });
 self.addEventListener('activate',e=>{
   e.waitUntil(
-    caches.open(CACHE).then(c=>c.match(COMPLETE_KEY)).then(marker=>{
-      if(!marker) return; // keep the previous complete cache
+    caches.open(ACTIVE).then(c=>c.match(COMPLETE_KEY)).then(marker=>{
+      // Keep every existing cache when the new staging cache is incomplete.
+      if(!marker) return;
+      const keep=new Set([ACTIVE]);
       return caches.keys().then(ks=>
-        Promise.all(ks.filter(k=>k.startsWith('attesta-')&&k!==CACHE).map(k=>caches.delete(k))));
+        Promise.all(ks.filter(k=>k.startsWith('attesta-')&&!keep.has(k)).map(k=>caches.delete(k))));
     }).then(()=>self.clients.claim())
   );
 });
@@ -88,14 +135,13 @@ self.addEventListener('fetch',e=>{
   const isNavigation=e.request.mode==='navigate';
   // Only immutable static assets are cached at runtime. Navigations and query
   // strings carry per-user state (region/step deep links): caching them pins a
-  // stale shell forever and leaves a navigation trace in Cache Storage that a
-  // "purge all local data" would otherwise miss.
+  // stale shell forever and leaves a navigation trace in Cache Storage.
   const cacheable=!isNavigation && !url.search && RUNTIME_EXT.test(url.pathname);
   e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{
     if(!res.ok) return isNavigation?caches.match('./index.html'):res;
     if(cacheable){
       const copy=res.clone();
-      caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{ /* quota: non-fatal */ });
+      caches.open(ACTIVE).then(c=>c.put(e.request,copy)).catch(()=>{ /* quota: non-fatal */ });
     }
     return res;
   }).catch(()=>isNavigation?caches.match('./index.html'):new Response('Attesta asset unavailable',{status:503,statusText:'Offline asset unavailable'}))));

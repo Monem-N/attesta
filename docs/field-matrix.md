@@ -10,8 +10,8 @@ All coordinates are PDF points (origin top-left), page size A4 portrait **595 ×
 | Flanders | `assets/fl-model-keuringsrapport.pdf` | 1 | First-commissioning report (Dutch) |
 | Flanders | `assets/fl-model-verbrandingsattest.pdf` | 1 | Combustion attestation (Dutch) |
 | Flanders | `assets/fl-model-reinigingsattest.pdf` | 1 | Cleaning attestation (Dutch) |
-| Brussels | `assets/br-solid-fuel-model.pdf` | 4 | Solid-fuel periodic control (French); **page 4 already contains the landscape combustion annex** |
-| Brussels | `assets/br-1mw-annex.pdf` | 1 | Standalone copy of the annex — not appended by the app (would duplicate page 4) |
+| Brussels | `assets/br-solid-fuel-model.pdf` | 4 | Solid-fuel periodic control (French); page 4 is the landscape combustion annex for **< 1 MW** |
+| Brussels | `assets/br-1mw-annex.pdf` | 1 | Distinct **≥ 1 MW** form, appended for `annex1mw` (power ≥ 1000 kW) — page 4 of the base model must not be reused for it |
 
 ## Wallonia — `wa-attestation-bg.pdf`
 

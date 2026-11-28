@@ -48,7 +48,8 @@ test('official print logos are available offline',()=>{
 
 function makeSwSandbox(fetchImpl){
   const listeners=new Map(), fetched=[], stored=new Map();
-  const oldCaches=new Set(), deleted=[];
+  const oldCaches=new Set(), deleted=[], clientMessages=[];
+  const client={postMessage:msg=>clientMessages.push(msg)};
   let skipped=false;
   const cache={
     async addAll(){},
@@ -74,12 +75,14 @@ function makeSwSandbox(fetchImpl){
     self:{
       addEventListener:(type,handler)=>listeners.set(type,handler),
       skipWaiting:async()=>{ skipped=true; },
-      clients:{claim:async()=>{}},
+      // An installing worker controls no clients: only includeUncontrolled
+      // requests may see the page, mirroring the real ServiceWorkerContainer.
+      clients:{claim:async()=>{},matchAll:async opts=>opts?.includeUncontrolled?[client]:[]},
       location:{origin:'https://example.test'},
     }
   };
   vm.runInNewContext(serviceWorker,sandbox);
-  return {listeners,fetched,stored,oldCaches,deleted,isSkipped:()=>skipped};
+  return {listeners,fetched,stored,oldCaches,deleted,clientMessages,isSkipped:()=>skipped};
 }
 
 test('service-worker install refreshes every precache entry from the network without skipWaiting',async()=>{
@@ -110,6 +113,50 @@ test('service-worker ignores unrelated messages',async()=>{
   assert.equal(isSkipped(),false);
 });
 
+test('a failed OPTIONAL asset does not block install or cache cleanup',async()=>{
+  const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('br-solid-fuel-model.pdf'),
+  }));
+  // A prior known-good cache makes required failures reject; optional ones
+  // must still install. Without this seed the test cannot distinguish them.
+  stored.set('./.offline-complete',{ok:true});
+  oldCaches.add('attesta-v20');
+  let installPromise, activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  assert.equal(stored.has('./.offline-complete'),true);
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.ok(deleted.includes('attesta-v20'));
+});
+
+test('a PURGE_USER_DATA message deletes per-user caches but keeps the shell',async()=>{
+  const {listeners,stored,oldCaches,deleted}=makeSwSandbox();
+  const version=serviceWorker.match(/const CACHE='attesta-v(\d+)'/)?.[1];
+  const active=version?`attesta-v${version}-staging`:null;
+  assert.ok(active,'SW must define a staging shell cache');
+  oldCaches.add('attesta-v20');
+  oldCaches.add(active);
+  let purgePromise;
+  listeners.get('message')({data:{type:'PURGE_USER_DATA'},waitUntil:p=>{ purgePromise=p; }});
+  await purgePromise;
+  assert.ok(deleted.includes('attesta-v20'));
+  assert.ok(!deleted.includes(active),'the offline shell cache must survive purge');
+});
+
+test('non-OK HTTP responses are retried like thrown fetch errors',async()=>{
+  let calls=0;
+  const {listeners,fetched,stored}=makeSwSandbox(async url=>{
+    if(String(url).includes('index.html') && ++calls===1) return {ok:false,status:503};
+    return {ok:true};
+  });
+  let installPromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  assert.equal(calls,2); // first non-OK response, then the retry
+  assert.ok(stored.has('./.offline-complete'));
+});
+
 test('install retries a flaky precache fetch and passes an abort signal',async()=>{
   let calls=0;
   const {listeners,fetched,stored}=makeSwSandbox(async()=>{
@@ -124,14 +171,16 @@ test('install retries a flaky precache fetch and passes an abort signal',async()
   assert.ok(fetched.every(call=>call.options?.signal));
 });
 
-test('a partially populated install does not delete the previous cache',async()=>{
-  const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
-    ok:!String(url).includes('br-solid-fuel-model.pdf'),
+test('an incomplete required precache rejects install and keeps the previous cache',async()=>{
+  const {listeners,stored,oldCaches,deleted,clientMessages}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('app.js'),
   }));
+  stored.set('./.offline-complete',{ok:true}); // a previous complete cache exists
   oldCaches.add('attesta-v20');
   let installPromise, activatePromise;
   listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
-  await installPromise;
+  await assert.rejects(installPromise,/required precache assets missing/);
+  assert.ok(clientMessages.some(m=>m.type==='INSTALL_FAILED'));
   listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
   await activatePromise;
   assert.equal(stored.has('./.offline-complete'),false);
@@ -141,13 +190,13 @@ test('a partially populated install does not delete the previous cache',async()=
 
 test('a stale completeness marker cannot survive a partial re-install',async()=>{
   const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
-    ok:!String(url).includes('br-solid-fuel-model.pdf'),
+    ok:!String(url).includes('app.js'),
   }));
   stored.set('./.offline-complete',{ok:true});
   oldCaches.add('attesta-v20');
   let installPromise, activatePromise;
   listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
-  await installPromise;
+  await assert.rejects(installPromise,/required precache assets missing/);
   listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
   await activatePromise;
   assert.equal(stored.has('./.offline-complete'),false);

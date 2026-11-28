@@ -1,5 +1,5 @@
 import {wallonia,fmt as wFmt} from './regions/wallonia.js';
-import {flanders} from './regions/flanders.js';
+import {flanders,modelForDocument,nextDueForModel} from './regions/flanders.js';
 import {brussels} from './regions/brussels.js';
 import {buildAttestation} from './output.js';
 import {openWalloniaPrint} from './print-wallonia.js';
@@ -12,11 +12,13 @@ import {diagHelperHTML,wireDiagHelper} from './regions/diag-helper.js';
 import {resolved,optionValue,optionLabel} from './lang.js';
 import {validateWorkflow,validateEnteredFields,normalizeStep,hasOwn,parseNumber,isValidDate,attachmentsForFields,hasMissingAttachments,fieldInputType,measurementVerdict,errorAriaAttributes,scalarText,recognitionRequired} from './input-validation.js';
 import {createSignaturePad} from './signature.js';
-import {loadProfile,saveProfile,clearProfile,applyProfileToData,captureProfileFromData,profileFieldError,migrateProfile,normalizeProfile,emptyProfile,IDENTITY_KEYS,PROFILE_REGIONS} from './profile.js';
+import {loadProfile,saveProfile,clearProfile,hasProfileData,applyProfileToData,captureProfileFromData,profileFieldError,migrateProfile,normalizeProfile,emptyProfile,IDENTITY_KEYS,PROFILE_REGIONS} from './profile.js';
 import {T} from './i18n.js';
 
 const REGIONS = {wallonia,flanders,brussels};
 const KEY = 'attesta.draft.v1';
+// Persisted shape marker. Drafts without it predate the Phase 1 gas rule.
+const DRAFT_VERSION = 2;
 const UI_KEY = 'attesta.uiLang';
 const $ = id => document.getElementById(id);
 
@@ -31,7 +33,7 @@ let acks=loadAcks();
 function loadAcks(){ try{return JSON.parse(sessionStorage.getItem(ACK_KEY))||{};}catch(e){return {};} }
 function saveAcks(){ try{ sessionStorage.setItem(ACK_KEY,JSON.stringify(acks)); }catch(e){ console.warn('Could not save acknowledgements',e); } }
 
-import {isComplete,statusText,statusOnIssue,statusOnHandoff} from './status.js';
+import {STATUSES,isComplete,statusText,statusOnIssue,statusOnHandoff} from './status.js';
 
 // True only when the current job's data was just pre-filled from the profile
 // (set at the three prefill sites, cleared on resume / region-null). Drives the
@@ -39,7 +41,6 @@ import {isComplete,statusText,statusOnIssue,statusOnHandoff} from './status.js';
 let profileApplied = false;
 let state = load();
 let validationErrors = {};
-if(state.status==='Done') state.status='Issued';
 let generating = false;
 // Text of the last export audit, kept outside the DOM so a status re-render
 // (which rebuilds the final screen) cannot silently erase it.
@@ -53,6 +54,9 @@ function resetAttachmentFiles(){
   attachmentFiles.clear();
 }
 function restoreAttachmentBytes(region){
+  // No region yet (region-choice screen): never adopt legacy keys into the
+  // default scope — they would be stranded and invisible to every draft.
+  if(!region) return;
   const version=++attachmentLoadVersion;
   loadAttachmentBytes(region).then(map=>{
     if(version!==attachmentLoadVersion || state.region!==region) return;
@@ -97,7 +101,18 @@ function isDraft(value,region){
 function migrateDraft(raw,region){
   if(!isDraft(raw,region)) return null;
   // Apply the legacy status migration to every draft source, not just load().
-  if(raw.status==='Done') raw.status='Issued';
+  const legacyStatus={Done:'Issued',Ready:'Prepared'};
+  if(Object.hasOwn(legacyStatus,raw.status)) raw.status=legacyStatus[raw.status];
+  if(!STATUSES.includes(raw.status)) raw.status='Draft';
+  if(raw.schemaVersion!==DRAFT_VERSION){
+    // Independent evidence of age: only an unversioned draft can predate the
+    // Phase 1 rule. A new job paused before filling gas/burner is versioned at
+    // its first save and is therefore never misclassified as legacy.
+    if(raw.region==='flanders' && /gasvormig/i.test(scalarText(raw.data?.fuel)) &&
+       (!raw.data?.gas || !raw.data?.unitOrPulsed))
+      raw.data={...raw.data,legacyGasPending:true};
+    raw.schemaVersion=DRAFT_VERSION;
+  }
   return raw;
 }
 function readRegionDraft(region){
@@ -112,6 +127,12 @@ function readRegionDraft(region){
 }
 function save(){
   let saved=false;
+  // Keep derived migration state consistent with the current field values so a
+  // restored/completed job never carries a contradictory warning flag.
+  if(state.schemaVersion!==DRAFT_VERSION) state.schemaVersion=DRAFT_VERSION;
+  if(state.region==='flanders' && state.data?.legacyGasPending &&
+     (!/gasvormig/i.test(scalarText(state.data.fuel)) || (state.data.gas && state.data.unitOrPulsed)))
+    state.data={...state.data,legacyGasPending:false};
   try{
     localStorage.setItem(KEY,JSON.stringify(state));
     if(state.region) localStorage.setItem(`${KEY}.${state.region}`,JSON.stringify(state));
@@ -120,6 +141,26 @@ function save(){
   catch(e){ console.warn('Could not save draft',e); }
   flashSaveStatus(saved?tr().saved:tr().saveFailed);
 }
+// Keystrokes must not synchronously serialize the whole draft on every input
+// event. Navigation/export still call save() directly so state is durable there.
+let saveTimer=null;
+function queueSave(){
+  clearTimeout(saveTimer);
+  saveTimer=setTimeout(()=>{ saveTimer=null; save(); },150);
+}
+const pendingAttachmentWrites=new Set();
+async function flushPendingSaves(){
+  // Always persist: signature/typed edits share queueSave() now, and even with
+  // no pending timer the in-memory state may be newer than localStorage.
+  if(saveTimer){ clearTimeout(saveTimer); saveTimer=null; }
+  save();
+  // A blocked IndexedDB transaction must never hang the update-reload click.
+  await Promise.race([
+    Promise.allSettled([...pendingAttachmentWrites]),
+    new Promise(resolve=>setTimeout(resolve,10000)),
+  ]);
+}
+
 function flashSaveStatus(message){
   const el=$('saveStatus');
   if(el){ el.textContent=message; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),1600); }
@@ -201,6 +242,8 @@ function computeDue(){
   try{
     if(c.id==='brussels' && state.data.conformity==='NON CONFORME')
       return {date:c.rules.nonConformity(state.data.controlDate),note:activeLang()==='nl'?'5 maanden':'5 mois'};
+    if(c.id==='flanders')
+      return nextDueForModel(modelForDocument(state.data.document),state.data.controlDate,state.data);
     return c.rules.nextDue(state.data.controlDate,state.data);
   }catch(e){ return null; }
 }
@@ -217,6 +260,8 @@ function warningFor(){
     out.push(['gate',t.wGate]);
   if(c.id==='brussels' && fuel && !/solide/i.test(fuel))
     out.push(['bru',t.wBru]);
+  if(c.id==='flanders' && d.legacyGasPending && /gasvormig/i.test(fuel))
+    out.push(['legacygas',t.wLegacyGas]);
   if(c.id==='wallonia' && d.conformity==='NON CONFORME')
     out.push(['nonconf',t.wNon]);
   return out.filter(([id])=>!acks[id]).map(([id,x],i)=>
@@ -242,7 +287,11 @@ function fieldHTML(f){
   } else if(f.type==='textarea'){
     input=`<textarea id="${id}"${name} data-k="${f.key}" rows="2" ${f.required?'required':''}${invalid}>${esc(v)}</textarea>`;
   } else if(f.type==='file'){
-    input=`<input id="${id}"${name} type="file" data-k="${f.key}" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple ${f.required?'required':''}${invalid}>`;
+    const attached=Array.isArray(v)?v:[];
+    // Native file inputs cannot show a value after reload; keep the names visible
+    // so a technician can confirm the tickets are still attached.
+    input=`<input id="${id}"${name} type="file" data-k="${f.key}" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple ${f.required?'required':''}${invalid}>`+
+      (attached.length?`<div class="attached-list">${attached.map(n=>`<span class="chip">${esc(n)}</span>`).join('')}</div>`:'');
   } else if(f.type==='checkbox'){
     input=`<input id="${id}"${name} type="checkbox" data-k="${f.key}" ${v===true?'checked':''} ${f.required?'required':''}${invalid}>`;
   } else if(f.type==='signature'){
@@ -344,7 +393,6 @@ function wireSignatures(){
     const typedWrap=root.querySelector('.sig-typed');
     const typedInput=root.querySelector('[data-sig-input]');
     const toggle=root.querySelector('[data-act="typed"]');
-    let timer=null;
     const pad=createSignaturePad(canvas,{
       onChange(){
         const hasInk=!pad.isEmpty();
@@ -359,8 +407,8 @@ function wireSignatures(){
         }
         if(hint) hint.hidden=!hasInk&&typedNow==='';
         if(isComplete(state.status)){ state.status='Draft'; delete state.data.submittedAt; }
-        clearTimeout(timer);
-        timer=setTimeout(()=>{ save(); refreshFieldErrors(); },150);
+        queueSave();
+        refreshFieldErrors();
       },
     });
     sigPads.push(pad);
@@ -390,8 +438,8 @@ function wireSignatures(){
         else state.data[f.key]=pad.toData();
         if(isComplete(state.status)){ state.status='Draft'; delete state.data.submittedAt; }
         if(hint) hint.hidden=text.trim()!==''||!pad.isEmpty();
-        clearTimeout(timer);
-        timer=setTimeout(()=>{ save(); refreshFieldErrors(); },150);
+        queueSave();
+        refreshFieldErrors();
       });
     }
   }
@@ -442,11 +490,13 @@ function render(){
         attachmentLoadVersion++;
         attachmentFiles.set(k,[...el.files]);
         state.data[k]=[...el.files].map(f=>f.name);
-        saveAttachmentBytes(selectedAttachments(),state.region)
+        const write=saveAttachmentBytes(selectedAttachments(),state.region)
           .then(()=>showAttachError(''))
           .catch(e=>{
             console.warn('Could not persist attachment bytes',e); showAttachError(tr().attachStorageError);
-          });
+          })
+          .finally(()=>pendingAttachmentWrites.delete(write));
+        pendingAttachmentWrites.add(write);
       }else if(el.type==='checkbox'){
         state.data[k]=el.checked;
       }else if(el.dataset.sub){
@@ -459,7 +509,7 @@ function render(){
       }
       // Any edit invalidates a previously "Done" status.
       if(isComplete(state.status)){ state.status='Draft'; delete state.data.submittedAt; }
-      save();
+      queueSave();
       refreshFieldErrors();
       if(k==='controlDate'||k==='powerKw'||k==='conformity'||k==='building'||k==='fuel'||k==='year'||k==='unitOrPulsed'){
         renderChrome();
@@ -548,12 +598,15 @@ function renderRegionChoice(){
     <button type="button" class="btn back profile-open" id="openProfile">${esc(t.openProfile)}</button></div>`;
   const openBtn=$('openProfile');
   if(openBtn) openBtn.onclick=()=>{ profileDraft=sanitizeProfileCategories(loadProfile()); editingProfile=true; render(); };
-  $('form').querySelectorAll('[data-region]').forEach(b=>b.onclick=()=>{
+  $('form').querySelectorAll('[data-region]').forEach(b=>b.onclick=async()=>{
       const saved=readRegionDraft(b.dataset.region);
       if(saved){
         const label=resolved(REGIONS[b.dataset.region].label,activeLang());
         const kind=isComplete(saved.status)?'record':'draft';
         if(!window.confirm(tr().confirmReplace(label,kind))) return;
+        // The user confirmed replacement: old ticket bytes must not linger.
+        try{ await clearAttachmentBytes(b.dataset.region); }
+        catch(e){ console.warn('Could not clear replaced draft attachments',e); }
       }
     const {data,applied}=prefillFor(b.dataset.region);
     state={region:b.dataset.region,step:0,data,status:'Draft',lang:REGIONS[b.dataset.region].lang,profileApplied:applied};
@@ -665,7 +718,12 @@ function renderProfileEditor(){
       }
     });
   });
-  $('profileSave').onclick=()=>{ saveProfile({...profileDraft,updatedAt:new Date().toISOString()}); editingProfile=false; flashSaveStatus(tr().profileSaved); render(); };
+  $('profileSave').onclick=()=>{
+    const ok=saveProfile({...profileDraft,updatedAt:new Date().toISOString()});
+    editingProfile=false;
+    flashSaveStatus(ok?tr().profileSaved:tr().saveFailed);
+    render();
+  };
   $('profileExport').onclick=()=>{
     const data=normalizeProfile(profileDraft);
     const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
@@ -679,33 +737,53 @@ function renderProfileEditor(){
     input.value=''; // reset before render() replaces the editor DOM
     try{
       const parsed=JSON.parse(await file.text());
-      if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) throw new Error('shape');
-      profileDraft=sanitizeProfileCategories(migrateProfile(parsed));
+      // Shape check only: an app-exported empty profile is still a valid file.
+      if(!Object.hasOwn(parsed,'v') && !Object.hasOwn(parsed,'identity') &&
+         !Object.hasOwn(parsed,'recognition')) throw new Error('shape');
+      const migrated=sanitizeProfileCategories(migrateProfile(parsed));
+      if(hasProfileData(loadProfile()) && !window.confirm(tr().confirmReplaceProfile)) return;
+      profileDraft=migrated;
       // The toast says the profile is imported, so persist it now rather than
       // waiting for an explicit Save that the user may never click.
-      saveProfile(profileDraft);
+      const ok=saveProfile(profileDraft);
       render();
-      flashSaveStatus(tr().importOk);
+      flashSaveStatus(ok?tr().importOk:tr().importPersistFailed);
     }catch(e){ flashSaveStatus(tr().importInvalid); }
   };
-  $('profileClear').onclick=()=>{ if(!window.confirm(tr().confirmClearProfile)) return; clearProfile(); profileDraft=emptyProfile(); editingProfile=false; flashSaveStatus(tr().profileCleared); render(); };
+  $('profileClear').onclick=()=>{
+    if(!window.confirm(tr().confirmClearProfile)) return;
+    const ok=clearProfile();
+    profileDraft=emptyProfile(); editingProfile=false;
+    flashSaveStatus(ok?tr().profileCleared:tr().saveFailed); render();
+  };
   $('profilePurge').onclick=async()=>{
     if(!window.confirm(tr().confirmPurge)) return;
-    try{ await clearAttachmentBytes(null); }catch(e){ console.warn('Could not clear attachment bytes',e); }
-    // Cache Storage is a separate store: without this, a "purge all" leaves a
-    // trace of the deep-link URLs a previous technician visited on this device.
+    // Cancel any queued autosave before deleting storage, otherwise it fires
+    // after the purge and recreates a draft key.
+    await flushPendingSaves();
+    let allCleared=true;
+    try{ await clearAttachmentBytes(null); }
+    catch(e){ allCleared=false; console.warn('Could not clear attachment bytes',e); }
+    // Cache names are owned by the service worker: ask it to delete only
+    // per-user caches. Without an active worker there is no offline shell to
+    // preserve, so a full local clear is safe in that fallback.
     try{
-      const keys=await caches.keys();
-      await Promise.all(keys.filter(k=>k.startsWith('attesta-')).map(k=>caches.delete(k)));
-    }catch(e){ console.warn('Could not clear offline cache',e); }
-    clearProfile();
-    try{ localStorage.removeItem(KEY); for(const r of PROFILE_REGIONS) localStorage.removeItem(`${KEY}.${r}`); }catch(e){ console.warn('Could not clear drafts',e); }
+      if(navigator.serviceWorker?.controller)
+        navigator.serviceWorker.controller.postMessage({type:'PURGE_USER_DATA'});
+      else{
+        const keys=await caches.keys();
+        await Promise.all(keys.filter(k=>k.startsWith('attesta-')).map(k=>caches.delete(k)));
+      }
+    }catch(e){ allCleared=false; console.warn('Could not clear offline cache',e); }
+    if(!clearProfile()) allCleared=false;
+    try{ localStorage.removeItem(KEY); for(const r of PROFILE_REGIONS) localStorage.removeItem(`${KEY}.${r}`); }
+    catch(e){ allCleared=false; console.warn('Could not clear drafts',e); }
     acks={}; saveAcks();
     state={region:null,step:0,data:{},status:'Draft'};
     profileApplied=false;
     validationErrors={}; resetAttachmentFiles(); editingProfile=false; profileDraft=emptyProfile();
     lastFocusKey=null;
-    flashSaveStatus(tr().profileCleared);
+    flashSaveStatus(allCleared?tr().profileCleared:tr().profilePurgePartial);
     syncURL();
     render();
   };
@@ -742,13 +820,13 @@ function wireProfileSave(){
   btn.onclick=()=>{
     const captured=captureProfileFromData(state.data,state.region,loadProfile());
     captured.updatedAt=new Date().toISOString();
-    saveProfile(captured); flashSaveStatus(t.profileSaved);
+    const ok=saveProfile(captured); flashSaveStatus(ok?t.profileSaved:t.saveFailed);
   };
   $('form').appendChild(btn);
 }
 const VEKA_ITEMS=['Toesteltype','Locatie','Nominaal vermogen (kW)','Brandstof',
   'Brandertechniek','Bouwjaar','Type interventie','Datum uitvoering','Eindbeoordeling'];
-const flDocuments=d=>typeof d.document==='string'&&d.document.includes('Keuringsrapport')
+const flDocuments=d=>modelForDocument(d.document)==='fl-keuring'
   ? ['Keuringsrapport','Verbrandingsattest']
   : ['Verbrandingsattest','Reinigingsattest'];
 function renderFinal(){
@@ -807,12 +885,12 @@ function renderFinal(){
     <button type="button" class="btn back" id="newJob" style="margin-top:10px;width:100%">${t.startAnother}</button></div>`;
   $('newJob').onclick=()=>{
     if(!isComplete(state.status)&&!window.confirm(t.confirmNewJob)) return;
-    const previousRegion=state.region;
     state={region:null,step:0,data:{},status:'Draft'};
     profileApplied=false;
     validationErrors={};
     resetAttachmentFiles();
-    clearAttachmentBytes(previousRegion).catch(e=>console.warn('Could not clear attachment bytes',e));
+    // Keep the region's ticket bytes: the draft is deliberately retained for
+    // resume, and clearing the bytes made that record unusable.
     save();
     render();
   };
@@ -872,8 +950,14 @@ function renderFinal(){
       if(audits.length){
         const printed=audits.reduce((n,a)=>n+a.printed.length,0);
         const warnings=audits.reduce((n,a)=>n+a.warnings.length,0);
+        // Truncation and skipped attachments were previously invisible in the
+        // summary, so a partial legal document looked clean.
+        const clipped=audits.reduce((n,a)=>n+(a.clipped?.length||0),0);
+        const skipped=audits.reduce((n,a)=>n+(a.attachments?.skipped?.length||0),0);
         const details=audits.flatMap(a=>a.warnings||[]).slice(0,3).join(' · ');
         lastAuditLine=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`+
+          (clipped?` · ${t.auditClipped}: ${clipped}`:'')+
+          (skipped?` · ${t.auditSkipped}: ${skipped}`:'')+
           (details?` · ${details}`:'');
         if($('auditLine')) $('auditLine').textContent=lastAuditLine;
       }
@@ -1031,7 +1115,17 @@ window.addEventListener('keydown',e=>{
     $('next').click();
   }
 });
+// A backgrounded or closing tab must persist the last edit even when the
+// debounce timer has not fired yet.
+window.addEventListener('pagehide',()=>{ void flushPendingSaves(); });
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden') void flushPendingSaves();
+});
 if('serviceWorker' in navigator && location.protocol!=='file:'){
+  navigator.serviceWorker.addEventListener('message',e=>{
+    if(e.data?.type==='INSTALL_FAILED') flashSaveStatus(tr().updateFailed);
+    if(e.data?.type==='PURGE_RESULT' && e.data.ok===false) flashSaveStatus(tr().profilePurgePartial);
+  });
   window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').then(reg=>{
     const ask=()=>showUpdatePrompt(reg);
     if(reg.waiting) ask();
@@ -1056,7 +1150,10 @@ function showUpdatePrompt(reg){
   // In-flow in the header: a fixed bottom bar covered the Back/Next footer.
   document.querySelector('.head').appendChild(bar);
   $('updateLater').onclick=()=>bar.remove();
-  $('updateReload').onclick=()=>{
+  $('updateReload').onclick=async()=>{
+    // Flush the debounced draft and any in-flight ticket write before the page
+    // goes away; otherwise the last keystroke or attachment bytes are lost.
+    await flushPendingSaves();
     // Only this tab should reload when the worker activates; registering the
     // listener earlier would let another tab's update reload this job mid-way.
     navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});

@@ -27,6 +27,34 @@ test('Wallonia print preparation parses comma-decimal thresholds and intervals',
   assert.equal(out.remedyDate,'30/06/2026');
 });
 
+test('Wallonia residential exception shortens the remedy deadline to 3 months',()=>{
+  const dwelling={building:'Habitation',residentialDeferralUsed:'Non',safetyRisk:'NON',
+    conformity:'NON CONFORME'};
+  // 1 Sept – 30 April window: 3 months.
+  assert.equal(wallonia.rules.nonConformity('2026-10-01',dwelling).getMonth(),0); // January
+  assert.equal(wallonia.rules.nonConformity('2026-10-01',dwelling).getDate(),1);
+  // Season boundaries (inclusive).
+  const fmt=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-09-01',dwelling)),'2026-12-01');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-04-30',dwelling)),'2026-09-30'); // 31 Mar cap already passed
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-05-01',dwelling)),'2026-10-01');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-08-31',dwelling)),'2027-01-31');
+  // Official cap: never later than 31 March of the heating season.
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-02-16',dwelling)),'2026-03-31');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-04-20',dwelling)),'2026-09-20'); // cap passed → 5 months
+  // Already used, not a dwelling, or a safety risk: baseline 5 months.
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,residentialDeferralUsed:'Oui'})),'2027-03-01');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,safetyRisk:'OUI'})),'2027-03-01');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,building:'Collectif / autre'})),'2027-03-01');
+  // Old drafts (no flag) keep the 5-month baseline.
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{building:'Habitation'})),'2027-03-01');
+  // The printed remedy date follows the same rule; both inputs are collected.
+  assert.equal(walloniaComputed({controlDate:'2026-10-01',...dwelling}).remedyDate,'01/01/2027');
+  const fields=wallonia.steps.flatMap(s=>s.fields);
+  assert.ok(fields.some(f=>f.key==='residentialDeferralUsed'&&f.type==='select'));
+  assert.ok(fields.some(f=>f.key==='safetyRisk'&&f.type==='select'));
+});
+
 test('Wallonia anchors the control window to first commissioning (art. 13 §2)',()=>{
   const r=wallonia.rules.nextDue('2026-01-10',{
     fuel:'Gazeux',powerKw:'80',commissioningDate:'2020-03-15'});

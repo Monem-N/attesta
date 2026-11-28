@@ -14,9 +14,10 @@ const missing=(cfg,map)=>fields(cfg)
   .map(f=>f.key);
 
 test('Wallonia map covers every wizard field',()=>{
-  // New split street fields are rendered by the print view (print-wallonia.js), not WA_MAP.
+  // These fields are rendered by the print view (print-wallonia.js), not WA_MAP.
+  // residentialDeferralUsed/safetyRisk are input-only legal flags (art. 13 §5).
   assert.deepEqual(missing(wallonia,WA_MAP),['clientStreetName','clientStreetNumber',
-    'raccordementDetail','burnerModel','plaque']);
+    'raccordementDetail','burnerModel','plaque','safetyRisk','residentialDeferralUsed']);
 });
 test('Wallonia map has no orphan or colliding anchors',()=>{
   const seen=new Map();
@@ -30,8 +31,11 @@ test('Wallonia map has no orphan or colliding anchors',()=>{
 
 test('Flanders maps jointly cover every printable wizard field',()=>{
   const union=Object.assign({},...Object.values(FL_MAPS));
-  // `gas` is a subtype used only by the CO allowance, not printed as a field.
-  assert.deepEqual(missing(flanders,union),['document','gas','condensation']);
+  // `gas` drives the CO allowance and `solidType`/cleaning answers are printed
+  // from flanders.html data-tick markers, not from the PDF field maps.
+  assert.deepEqual(missing(flanders,union),['document','gas','solidType','condensation',
+    'cleanFlueSweep','cleanFlueCheck','cleanFlueBackflow',
+    'cleanApplianceDust','cleanApplianceFilter','cleanApplianceBoiler','cleanApplianceBurner']);
 });
 
 // Regression guard: the Brussels solid-fuel map is known to be incomplete

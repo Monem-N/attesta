@@ -2,6 +2,7 @@
 // Fetches the A4 HTML template, injects collected data, resolves exactly one
 // printed option per field (exclusive), and opens the browser print dialog.
 import {walloniaComputed} from './regions/wallonia-pdf.js';
+import {MODEL_ASSETS} from './regions/models.js';
 import {scalarText} from './input-validation.js';
 import {signatureFor,applySignatureToDocument} from './signature.js';
 
@@ -28,7 +29,7 @@ export function valueFor(data,key){
     flueTemp:()=>d.flueTemp??'', co2:()=>d.co2??'', o2:()=>d.o2??'',
     co:()=>d.co??'', efficiency:()=>d.efficiency??'',
     nextFrom:()=>fmtDots(d.nextFrom), nextTo:()=>fmtDots(d.nextTo),
-    maintenanceDate:()=>fmtDots(d.maintenanceDate),
+    maintenanceDate:()=>fmtDots(d.maintenanceDate), remedyDate:()=>fmtDots(d.remedyDate),
     recipientCapacity:()=>d.recipientCapacity||'',
     raccordementDetail:()=>d.raccordementDetail||d.raccordement||'',
   };
@@ -113,7 +114,9 @@ export function renderWalloniaPrintHtml(state,templateHtml,signature){
     const checked=winners[field]===option ||
       (field==='orifices' && option==='non' && ['conforme','non conforme','absent'].includes(winners.orifices));
     el.classList.toggle('on',checked);
-    el.textContent=checked?'✓':'';
+    // Keep the printed box visible in both states: clearing the glyph made the
+    // option list unreadable on the legal-facing printout.
+    el.textContent=checked?'☒':'☐';
   });
   return '<!DOCTYPE html>'+doc.documentElement.outerHTML;
 }
@@ -129,12 +132,16 @@ export async function openWalloniaPrint(state){
   // generator's audit warning would never reach the technician. Check the
   // reference model here and surface the same missing-pages warning in the print.
   let referenceOk=false;
-  try{ const r=await fetch('assets/wa-attestation-blank.pdf'); referenceOk=!!(r&&r.ok); }
+  try{ const r=await fetch(MODEL_ASSETS.wallonia.reference); referenceOk=!!(r&&r.ok); }
   catch(e){ /* reported below */ }
   if(referenceOk) return html;
-  const warning=state.lang==='nl'
-    ? "Waarschuwing : officieel referentiemodel niet beschikbaar — pagina's 5–9 ontbreken."
-    : 'Attention : modèle officiel de référence indisponible — pages 5–9 absentes.';
-  const notice=`<p class="output-error" role="alert">${warning}</p>`;
+  const dutch=state.lang==='nl';
+  const warning=dutch
+    ? 'Waarschuwing : officieel referentiemodel niet beschikbaar — de definitieve PDF-generatie gebruikt het model niet.'
+    : 'Attention : modèle officiel de référence indisponible — la génération PDF définitive n’utilisera pas le modèle officiel.';
+  const notice=`<p class="output-error" role="alert"${dutch?' lang="nl"':''}>${warning}</p>`;
+  // Put the notice inside a real A4 sheet: outside .sheet it is unstyled and
+  // can be clipped or pushed onto a stray page.
+  if(html.includes('</section>')) return html.replace('</section>',`${notice}</section>`);
   return html.includes('</body>')?html.replace('</body>',`${notice}</body>`):html+notice;
 }

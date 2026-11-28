@@ -15,8 +15,13 @@ export function diagOutcome(d) {
   const A = d.diagReport, B = d.diagModified, C = d.diagAfter2015, D = d.diagTwoYears, E = d.diagDeferred;
   if (A === 'OUI') {
     if (B === 'NON') return { cls: 'ok', t: 'Installation en ordre', d: 'Aucune modification depuis le dernier diagnostic — en ordre jusqu’au prochain contrôle périodique.' };
-    if (D === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Modification depuis ≥ 2 ans — diagnostic à réaliser, installation ensuite en ordre.' };
-    if (D === 'NON') return { cls: 'warn', t: 'Attendre', d: 'Modification depuis < 2 ans — attendre le 1er contrôle périodique après ces 2 ans.' };
+    // Point D is only reachable after B = OUI. A restored draft can carry a
+    // stale D answer while B is still blank — do not issue an instruction from
+    // a branch the logigramme cannot have reached.
+    if (B === 'OUI') {
+      if (D === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Modification depuis ≥ 2 ans — diagnostic à réaliser, installation ensuite en ordre.' };
+      if (D === 'NON') return { cls: 'warn', t: 'Attendre', d: 'Modification depuis < 2 ans — attendre le 1er contrôle périodique après ces 2 ans.' };
+    }
   } else if (A === 'NON') {
     if (C === 'OUI') {
       if (D === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Modification après le 30/04/2015, depuis ≥ 2 ans — diagnostic à réaliser.' };

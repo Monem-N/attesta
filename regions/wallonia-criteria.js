@@ -9,8 +9,11 @@
 // This data is pinned to the template revision. Changing it requires a new official
 // model and a new WA_TEMPLATE_VERSION.
 
-import {isValidDate,parseNumber,scalarText} from '../input-validation.js';
+import {isValidDate,parseNumber,scalarText} from '../validation-scalars.js';
 
+// Provenance is pinned to the criteria revision, not to the mutable output
+// asset path: replacing the official PDF must not silently rewrite the source
+// these thresholds were transcribed from.
 export const WA_TEMPLATE_VERSION = '2015-10-29';
 export const WA_SOURCE = 'assets/wa-attestation-bg.pdf, page 8 (Performances minimales)';
 
@@ -42,7 +45,8 @@ export const WA_CATEGORIES = [
   row('GUnP D', {flueTemp:{max:300,lower:true}, co:{max:300,lower:true}, efficiency:{min:82}}, {fuel:'gas', ignition:'unit', premix:false, to:1987}),
 ];
 
-// Template note: "A partir du 30 mai 2017, reclassement en ... A" for the B rows.
+// Template note: "A partir du 30 mai 2017, reclassement en ... A selon la
+// famille correspondante" — family-wide, not limited to the B rows.
 const RECLASSIFY_FROM = new Date('2017-05-30T00:00:00Z');
 const MEASURE_KEYS = ['smoke','flueTemp','co2','o2','co','efficiency'];
 
@@ -87,12 +91,17 @@ export function categoryFor(data){
   if(!found) return null;
 
   let code = found.code;
+  let resolved = found;
   const control = isValidDate(data.controlDate) ? new Date(data.controlDate) : null;
-  if(control && !Number.isNaN(control.getTime()) && control>=RECLASSIFY_FROM && / B$/.test(code)){
+  if(control && !Number.isNaN(control.getTime()) && control>=RECLASSIFY_FROM && !/ A$/.test(code)){
     code = `${code.slice(0,-1)}A`;
+    // The official note reclassifies the generator into the A row. That means
+    // the A performance criteria apply too — relabelling alone would issue a
+    // false OK against the older, softer B limits.
+    resolved = WA_CATEGORIES.find(c => c.code === code) || found;
   }
 
-  const limits = {...found.limits};
+  const limits = {...resolved.limits};
   const detail=scalarText(data.fuelDetail);
   const bottle = /propane/i.test(detail) ? 'P'
     : /butane/i.test(detail) ? 'B' : '';

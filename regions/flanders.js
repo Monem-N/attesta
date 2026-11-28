@@ -2,15 +2,31 @@
 // Bilingual wizard labels (nl/fr). Stored DATA VALUES stay canonical Dutch:
 // the official Flemish PDFs and every rule below match those strings.
 import {fmt} from './wallonia.js';
-import {scalarText} from '../input-validation.js';
+import {scalarText} from '../validation-scalars.js';
 
 const B=(nl,fr)=>({nl,fr});
 const O=(v,nl,fr=nl)=>({v,l:B(nl,fr)});
 const F=(key,label,type='text',extra={})=>({key,label,type,...extra});
 const req=f=>({...f,required:true});
-const whenKeuring=d=>/Keuringsrapport/i.test(scalarText(d.document));
+const whenKeuring=d=>modelForDocument(d.document)==='fl-keuring';
 const whenNotKeuring=d=>!whenKeuring(d);
 const whenGas=d=>/gasvormig/i.test(scalarText(d.fuel));
+const whenSolid=d=>/vast/i.test(scalarText(d.fuel));
+
+// One authoritative model/deadline decision, shared by the wizard preview and
+// the output layer. Without this, the UI can show a 2-year deadline while the
+// printed cleaning attestation shows the annual one.
+export function modelForDocument(document){
+  const text=scalarText(document);
+  if(/Keuringsrapport/i.test(text)) return 'fl-keuring';
+  if(/reinigingsattest/i.test(text)) return 'fl-reiniging';
+  return 'fl-verbranding';
+}
+export function nextDueForModel(model,date,data){
+  return model==='fl-reiniging'
+    ? flanders.rules.nextCleaning(date,data)
+    : flanders.rules.nextDue(date,data);
+}
 const addMonths=(date,months)=>{
   const d=new Date(date); const day=d.getDate();
   d.setDate(1); d.setMonth(d.getMonth()+months);
@@ -33,7 +49,6 @@ export const flanders = {
   lang: 'nl',
   output: 'pdf',
   documents: ['model-verbrandingsattest','model-reinigingsattest'],
-  background: 'assets/fl-model-verbrandingsattest.pdf',
 
   rules: {
     nextDue(date,data){
@@ -45,7 +60,10 @@ export const flanders = {
     // Flanders: 3 months to remedy combustion-value defects with a new attestation
     remedy(date){ return addMonths(date,3); },
     // Eerstvolgende reiniging: annual (periodic maintenance of the appliance).
-    nextCleaning(date,data){ const d=new Date(date); return addYears(d,1); },
+    nextCleaning(date,data){
+      const due=addYears(new Date(date),1);
+      return {date:due,from:due,to:due,years:1,note:'Jaarlijks',conflict:false};
+    },
     registrationDeadline(date){ return addMonths(date,1); }
   },
 
@@ -88,10 +106,14 @@ export const flanders = {
         O('Vast','Vast','Solide')]})),
       // The LPG +15 mg/kWh CO allowance in flanders-criteria.js needs a gas
       // subtype; without this field the wizard can never supply one.
-      F('gas',B('Gastype','Type de gaz'),'select',{options:[
+      req(F('gas',B('Gastype','Type de gaz'),'select',{options:[
         O('Aardgas','Aardgas','Gaz naturel'),
         O('Propaan','Propaan','Propane'),
-        O('Butaan','Butaan','Butane')],when:whenGas}),
+        O('Butaan','Butaan','Butane')],when:whenGas})),
+      F('solidType',B('Vaste brandstof','Combustible solide'),'select',{options:[
+        O('houtpellets','Houtpellets','Pellets de bois'),
+        O('houtblokken','Houtblokken','Bûches'),
+        O('andere','Andere','Autre')],when:whenSolid}),
       req(F('powerKw',B('Nominaal vermogen (kW)','Puissance nominale (kW)'),'number',{min:0.01})),
       F('central',B('Centraal toestel','Appareil central'),'select',{options:[O('Ja','Ja','Oui'),O('Nee','Nee','Non')]}),
       F('type',B('Type','Type'),'select',{options:[O('B','B'),O('C','C')]}),
@@ -135,6 +157,17 @@ export const flanders = {
         })[key],'select',{options:yesNo(),when:whenKeuring}))),
       F('defects',B('Gebreken en maatregelen','Défauts et mesures'),'textarea'),
       F('remarks',B('Andere opmerkingen','Autres remarques'),'textarea'),
+      ...['cleanFlueSweep','cleanFlueCheck','cleanFlueBackflow',
+          'cleanApplianceDust','cleanApplianceFilter','cleanApplianceBoiler','cleanApplianceBurner'].map(key=>
+        F(key,({
+          cleanFlueSweep:B('Vegen rookgasafvoerkanaal','Nettoyage du conduit de fumée'),
+          cleanFlueCheck:B('Nazicht goede werking','Contrôle du bon fonctionnement'),
+          cleanFlueBackflow:B('Controle terugslag','Contrôle du reflux'),
+          cleanApplianceDust:B('Ontstoffing','Dépoussiérage'),
+          cleanApplianceFilter:B('Reiniging filters','Nettoyage des filtres'),
+          cleanApplianceBoiler:B('Reiniging ketel / warmtewisselaar','Nettoyage chaudière / échangeur'),
+          cleanApplianceBurner:B('Reiniging brander','Nettoyage du brûleur'),
+        })[key],'checkbox',{when:whenNotKeuring})),
       req(F('vekaRef',B('VEKA registratiereferentie','Référence d’enregistrement VEKA'))),
       req(F('vekaDate',B('Datum registratie VEKA','Date d’enregistrement VEKA'),'date')),
       F('signature',B('Handtekening erkende technicus','Signature du technicien agréé'),'signature',

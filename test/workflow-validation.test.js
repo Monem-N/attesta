@@ -63,7 +63,7 @@ test('recognition validation is category-safe and does not throw on malformed dr
 
 test('Wallonia requires a nonblank split or legacy address', () => {
   assert.equal(validateWorkflow(wallonia,{clientStreetName:' ',clientStreetNumber:'12'}).clientStreetName,'required');
-  assert.equal(validateWorkflow(wallonia,{clientStreetName:'Rue',clientStreetNumber:' '}).clientStreetName,'required');
+  assert.equal(validateWorkflow(wallonia,{clientStreetName:'Rue',clientStreetNumber:' '}).clientStreetNumber,'required');
   assert.equal(validateWorkflow(wallonia,{clientStreet:' Rue 12 '}).clientStreetName,undefined);
 });
 
@@ -174,6 +174,33 @@ test('malformed persisted scalar values cannot break visibility or cross-field c
   assert.equal(agreement.techAgrement,'invalid');
   const checks=validateWorkflow(wallonia,{conformity:'CONFORME',ventLocal:poison,airSupply:'OUI',flue:'OUI'});
   assert.equal(checks.ventLocal,'invalid');
+});
+
+test('Flanders gas requires a subtype and a burner before a verdict can be issued', () => {
+  const gas={fuel:'Gasvormig',year:2020};
+  assert.equal(validateWorkflow(flanders,gas).gas,'required');
+  assert.equal(validateWorkflow(flanders,gas).unitOrPulsed,'required');
+  const complete={...gas,gas:'Aardgas',unitOrPulsed:'unit premix'};
+  assert.equal(validateWorkflow(flanders,complete).gas,undefined);
+  assert.equal(validateWorkflow(flanders,complete).unitOrPulsed,undefined);
+});
+
+test('a positive declaration cannot contradict a failed regional check', () => {
+  const bru=validateWorkflow(brussels,{conformity:'CONFORME',safety:'NON'});
+  assert.equal(bru.conformity,'invalid');
+  // Wallonia: recomputed verdict from measurements, with no stored globalResult.
+  const wa={fuel:'Gazeux',year:2020,unitOrPulsed:'air pulsé',controlDate:'2026-01-31',
+    conformity:'CONFORME',co:'200',co2:'9',flueTemp:'190',efficiency:'91'};
+  assert.equal(validateWorkflow(wallonia,wa).conformity,'invalid');
+  // The technician's explicit comparison remains authoritative.
+  assert.equal(validateWorkflow(wallonia,{...wa,cmpCo:'OK'}).conformity,undefined);
+  // Flanders: a failing computed verdict, even with all sign-offs OK.
+  const fla={fuel:'Gasvormig',year:2020,unitOrPulsed:'air pulsed',gas:'Aardgas',
+    document:'Verbrandingsattest + reinigingsattest',conformity:'Goed en veilig',
+    o2:{i:'4',f:'4'},co2:{i:'9',f:'9'},co:{i:'100',f:'100'},flueTemp:{i:'190',f:'190'},
+    efficiency:{i:'91',f:'91'},netTemp:{i:'250',f:'250'},
+    conformStooktoestel:'OK',conformRookgas:'OK',conformStookplaats:'OK',conformVerbranding:'OK'};
+  assert.equal(validateWorkflow(flanders,fla).conformity,'invalid');
 });
 
 test('Flanders oxygen rejects negative physical readings but allows nonconforming ones', () => {

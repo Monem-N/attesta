@@ -10,6 +10,13 @@ test('point E is never consulted unless C = NON', () => {
   assert.equal(partial.cls,'');
 });
 
+test('point D is never consulted unless B = OUI', () => {
+  const staleYes=diagOutcome({diagReport:'OUI',diagTwoYears:'OUI',diagDeferred:'OUI'});
+  assert.notEqual(staleYes.t,'Effectuer un diagnostic approfondi');
+  const staleNo=diagOutcome({diagReport:'OUI',diagTwoYears:'NON'});
+  assert.notEqual(staleNo.t,'Attendre');
+});
+
 test('C = NON with E answered still yields the definitive outcome', () => {
   const deferred = diagOutcome({diagReport:'NON',diagAfter2015:'NON',diagDeferred:'OUI'});
   assert.equal(deferred.t,'Effectuer un diagnostic approfondi');

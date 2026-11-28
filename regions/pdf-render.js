@@ -1,6 +1,6 @@
 // Pure rendering helpers shared by the PDF writer. No browser globals here so
 // they can be unit-tested in Node.
-import {scalarText} from '../input-validation.js';
+import {scalarText} from '../validation-scalars.js';
 
 // All official models used here are A4 portrait unless noted; the renderer
 // uses the real page size for bounds checks (see br-1mw-annex landscape).

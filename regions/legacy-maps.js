@@ -57,5 +57,17 @@ export const LEGACY_MAPS={
   }
 };
 
+// Standalone ≥1 MW annex (assets/br-1mw-annex.pdf, landscape, 1 page). This is
+// a DIFFERENT official form from page 4 of br-solid-fuel-model.pdf, which is
+// explicitly headed "< 1 MW". Values go in the first "mesures finales à
+// l'allure 1" column; labels sit at x=67, rows y=259–476 (field-matrix.md:146).
+export const BR_1MW_ANNEX = {
+  draughtPa:[0,370,280],
+  o2:[0,370,385],
+  co2:[0,370,403],
+  co:[0,370,421],
+  flueTemp:[0,370,439],
+};
+
 // Fields added by the renderer from rules/state, not collected by a wizard step.
 export const COMPUTED_KEYS=new Set(['nextDueDate']);

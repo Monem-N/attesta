@@ -7,8 +7,9 @@
 .doc-stack{--pm:12mm;--fs:9pt;--rw:0.5pt;--lh:1.32;--ink:#000;--rule:#000;--tint:#f0f0f0;--cbTint:transparent;}
 .doc-stack[data-ink="mono"]{--ink:#000;--rule:#000;--tint:#eeeeee;}
 .doc-stack[data-ink="contrast"]{--ink:#000;--rule:#000;--tint:#e2e2e2;--rw:0.8pt;}
+.output-error{border:1px solid #C62828;background:#FDECEC;color:#8E1B12;padding:6px 9px;margin:0 0 8mm;font-weight:700}
 .sheet{
-  width:210mm;min-height:297mm;padding:var(--pm);background:#fff;color:var(--ink);
+  box-sizing:border-box;width:210mm;min-height:297mm;padding:var(--pm);background:#fff;color:var(--ink);
   font-family:Arial,"Liberation Sans",Helvetica,sans-serif;font-size:var(--fs);line-height:var(--lh);
   position:relative;margin:0 auto 8mm;box-shadow:0 18px 44px -18px rgba(11,37,69,.55),0 0 0 1px rgba(11,37,69,.18);
   break-after:page;page-break-after:always;overflow:hidden;
@@ -125,7 +126,7 @@ table.cat td.code{font-weight:bold;white-space:nowrap}
   <img src="assets/logos/wallonie.jpg" alt="" style="position:absolute;top:4mm;right:5mm;height:8mm;width:auto"><div class="s-head">
     <b>Attestation de contrôle d'un générateur de chaleur</b>
     <span>Date du contrôle : {{controlDate}}</span>
-    <span>N° attestation{{attestNumber}}</span>
+    <span>N° attestation : {{attestNumber}}</span>
   </div>
 
   <div class="grid2 nobreak">
@@ -512,7 +513,7 @@ table.cat td.code{font-weight:bold;white-space:nowrap}
     <tr><td class="k w55">En cas de conformité → prochaine inspection périodique réglementaire à réaliser<span class="sup">(14)</span></td>
       <td>entre le {{nextFrom}} et le {{nextTo}}</td></tr>
     <tr><td class="k">En cas de non-conformité <b>sans mise à l'arrêt</b>, au plus tard le<span class="sup">(15)</span></td>
-      <td><span class="fill l"></span></td></tr>
+      <td>{{remedyDate}}</td></tr>
     <tr><td class="k">De contrôle en vue d'une remise en fonctionnement faisant suite à une mise à l'arrêt due à une non-conformité</td>
       <td><span class="fill l"></span></td></tr>
     <tr><td class="k">D'entretien conseillé par le constructeur, au plus tard le<span class="sup">(16)</span></td>

@@ -8,7 +8,7 @@ const base={
   techCategory:'Erkend technicus gasvormige brandstof (GV)',techName:'Jan Jansen',
   techAgrement:'GV12345',company:'Installatie NV',bce:'0123456789',
   clientName:'Marie Peeters',clientStreet:'Kerkstraat 10',clientCity:'3000 Leuven',
-  fuel:'Gasvormig',powerKw:'80',
+  fuel:'Gasvormig',gas:'Aardgas',unitOrPulsed:'unit premix',powerKw:'80',
   conformity:'Goed en veilig',vekaRef:'VEKA-1',vekaDate:'2026-02-10',
 };
 const keuring={...base,document:'Keuringsrapport + verbrandingsattest',

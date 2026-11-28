@@ -21,6 +21,7 @@ class MemoryStore {
   delete(key){ return this.request(()=>{ this.records.delete(key); }); }
   clear(){ return this.request(()=>{ this.records.clear(); }); }
   getAllKeys(){ return this.request(()=>[...this.records.keys()]); }
+  get(key){ return this.request(()=>this.records.get(key)); }
   openCursor(){
     const tx=this.tx, req=new Request(), entries=[...this.records.entries()];
     let index=0;
@@ -92,6 +93,29 @@ test('attachment bytes are isolated between regional drafts with the same filena
   assert.equal(await text(await loadAttachmentBytes('flanders')),'flanders bytes');
 });
 
+test('legacy bare keys are adopted into the resumed region, not deleted',async()=>{
+  const records=globalThis.indexedDB.database.store.records;
+  const blob=file('legacy bytes','legacy.pdf');
+  records.set('legacy-ticket',[{name:'legacy.pdf',type:'application/pdf',size:11,blob}]);
+  const map=await loadAttachmentBytes('wallonia');
+  assert.ok(map.has('legacy-ticket'));
+  assert.equal((await map.get('legacy-ticket')[0].blob.text()),'legacy bytes');
+  assert.equal(records.has('legacy-ticket'),false);
+  assert.equal(records.has('wallonia:legacy-ticket'),true);
+  // Adoption is one-shot and does not duplicate on later loads.
+  await loadAttachmentBytes('wallonia');
+  assert.equal([...records.keys()].filter(k=>k.endsWith('legacy-ticket')).length,1);
+});
+
+test('a scoped key always wins over a legacy key with the same name',async()=>{
+  const records=globalThis.indexedDB.database.store.records;
+  records.set('collision',[{name:'x',blob:file('legacy','x')}]);
+  records.set('flanders:collision',[{name:'x',blob:file('scoped','x')}]);
+  const map=await loadAttachmentBytes('flanders');
+  assert.equal((await map.get('collision')[0].blob.text()),'scoped');
+  assert.equal(records.has('collision'),false);
+});
+
 test('clearing one regional draft preserves attachment bytes for the others',async()=>{
   await saveAttachmentBytes(new Map([['tickets',[file('wallonia bytes')]]]),'wallonia');
   await saveAttachmentBytes(new Map([['tickets',[file('brussels bytes')]]]),'brussels');
@@ -100,12 +124,28 @@ test('clearing one regional draft preserves attachment bytes for the others',asy
   assert.equal(await text(await loadAttachmentBytes('brussels')),'brussels bytes');
 });
 
-test('clearing a regional draft removes legacy unscoped bytes',async()=>{
+test('a null scope never adopts bare legacy keys',async()=>{
+  const records=globalThis.indexedDB.database.store.records;
+  records.set('orphan-ticket',[{name:'orphan.pdf',blob:file('orphan','orphan.pdf')}]);
+  await loadAttachmentBytes(null);
+  assert.equal(records.has('orphan-ticket'),true);
+  assert.equal(records.has('default:orphan-ticket'),false);
+  // The owning region adopts it when actually opened.
+  const map=await loadAttachmentBytes('flanders');
+  assert.ok(map.has('orphan-ticket'));
+  assert.equal(records.has('flanders:orphan-ticket'),true);
+  assert.equal(records.has('orphan-ticket'),false);
+});
+
+test('clearing a regional draft preserves legacy bytes until their owner is resumed',async()=>{
   indexedDB.database.store.records.set('tickets',[file('legacy bytes')]);
   await saveAttachmentBytes(new Map([['tickets',[file('brussels bytes')]]]),'brussels');
   await clearAttachmentBytes('wallonia');
-  assert.equal(indexedDB.database.store.records.has('tickets'),false);
+  // The bare key may belong to another regional draft — only purge(null) may
+  // delete it, and loadAttachmentBytes adopts it into the correct scope.
+  assert.equal(indexedDB.database.store.records.has('tickets'),true);
   assert.equal(await text(await loadAttachmentBytes('brussels')),'brussels bytes');
+  assert.equal(indexedDB.database.store.records.has('tickets'),false);
 });
 
 test('re-saving one key does not delete other keys in the same scope',async()=>{

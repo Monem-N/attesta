@@ -8,7 +8,8 @@ test('affirmative vocabulary across all three regions',()=>{
 });
 
 test('negative vocabulary across all three regions',()=>{
-  for(const v of ['NON','non','Nee','NO','non conforme','NON CONFORME','niet ok','Niet goed','Niet veilig','afwezig','false',0])
+  for(const v of ['NON','non','Nee','NO','non conforme','NON CONFORME','niet ok','Niet goed','Niet veilig',
+    'non OK','Non OK','afwezig','false',0])
     assert.equal(binaryIndex(v),1,`${v} should tick the second box`);
 });
 

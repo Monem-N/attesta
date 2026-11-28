@@ -1,4 +1,4 @@
-import {parseNumber} from '../input-validation.js';
+import {parseNumber} from '../validation-scalars.js';
 
 // Official Flanders LP/GP/GUP/GUnP A-D performance table.
 const CATEGORIES = [
@@ -26,9 +26,13 @@ export function categoryFor(fuelOrData, year, unitOrPulsed) {
   const parsedYear = parseNumber(data.year);
   if (!['gasvormig','vloeibaar'].includes(fuel) || parsedYear === null || !Number.isInteger(parsedYear) || parsedYear < 1) return null;
   const burnerInput = typeof data.unitOrPulsed === 'string' ? data.unitOrPulsed.trim().toLowerCase() : '';
-  let burner = 'unit-nonpremix';
+  // A missing burner must not invent a GUnP category: that applies the wrong
+  // CO/efficiency limits and can turn a failure into OK.
+  let burner = '';
   if (fuel === 'vloeibaar' || /air|puls/i.test(burnerInput)) burner = 'pulsed';
-  else if (burnerInput.includes('premix') && !/non[ -]?premix/i.test(burnerInput)) burner = 'unit-premix';
+  else if (/non[ -]?premix/i.test(burnerInput) || /^unit$/i.test(burnerInput)) burner = 'unit-nonpremix';
+  else if (/premix/i.test(burnerInput)) burner = 'unit-premix';
+  if (!burner) return null;
   return CATEGORIES.find(category => category.fuel === fuel && category.burner === burner
     && parsedYear >= category.from && parsedYear <= category.to) || null;
 }

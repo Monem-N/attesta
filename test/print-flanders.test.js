@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {categoryFor, computeVerdicts, limitsForField} from '../regions/flanders-criteria.js';
-import {selectedOption, categoryFor as printCategoryFor, computeVerdicts as printVerdicts, buildFlandersHtml, valueFor, fmtDots} from '../print-flanders.js';
+import {selectedOption, tickDataValue, categoryFor as printCategoryFor, computeVerdicts as printVerdicts, buildFlandersHtml, valueFor, fmtDots} from '../print-flanders.js';
 
 test('the wizard gas subtype unlocks the LPG CO allowance', () => {
   const data={fuel:'Gasvormig',year:2000,unitOrPulsed:'unit premix'};
@@ -26,6 +27,40 @@ test('j07: techCategory GV resolves and is case-insensitive', () => {
 test('j13: /va+/ no longer matches vast/vakman as VA', () => {
   // 'Geschoold ... vaste brandstof' must resolve to geschoold, not va
   assert.equal(selectedOption('techCategory', 'Geschoold vakman vaste brandstof'), 'geschoold');
+});
+
+test('the shipped Dutch template has no CDN fonts and binds the technician answer', () => {
+  const tpl=fs.readFileSync(new URL('../flanders.html',import.meta.url),'utf8');
+  assert.doesNotMatch(tpl,/fonts\.googleapis\.com|fonts\.gstatic\.com/);
+  assert.match(tpl,/Telefoon \/ e-mail/);
+  assert.match(tpl,/Minimale prestaties \(10\)/);
+  const keuringRow=tpl.split('\n').find(l=>l.includes('>Verbrandingscontrole<')&&l.includes('data-tick'));
+  assert.match(keuringRow,/data-tick="conformVerbranding:OK"/);
+  assert.doesNotMatch(keuringRow,/v_overall/);
+});
+
+test('a missing gas burner technology yields no category, never GUnP', () => {
+  assert.equal(categoryFor('gasvormig',2020,''),null);
+  assert.equal(categoryFor('gasvormig',2020,undefined),null);
+  assert.equal(categoryFor('vloeibaar',2020,'').code,'LP A');
+});
+
+test('printed gas, burner and cleaning options resolve from wizard values', () => {
+  const data={gas:'Propaan',solidType:'houtpellets',unitOrPulsed:'unit premix',cleanFlueSweep:true};
+  assert.equal(tickDataValue('gastype',data),'Propaan');
+  assert.equal(tickDataValue('solidtype',data),'houtpellets');
+  assert.equal(tickDataValue('burnerType',data),'unit premix');
+  assert.equal(tickDataValue('cleanFlueSweep',data),true);
+  assert.equal(selectedOption('gastype','Propaan'),'lpg');
+  assert.equal(selectedOption('gastype','Butaan'),'lpg');
+  assert.equal(selectedOption('gastype','Aardgas'),'aardgas');
+  assert.equal(selectedOption('burnerType','unit premix'),'premix');
+  assert.equal(selectedOption('burnerType','unit non-premix'),'niet-premix');
+  assert.equal(selectedOption('burnerType','unit'),'niet-premix');
+  assert.equal(selectedOption('burnerType','air pulsed'),'gii');
+  assert.equal(selectedOption('cleanFlueSweep',true),'oui');
+  assert.equal(selectedOption('cleanFlueSweep',false),'non');
+  assert.equal(selectedOption('solidtype','houtpellets'),'pellets');
 });
 
 test('j04: category by fuel/year/burner', () => {

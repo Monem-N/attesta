@@ -18,6 +18,34 @@ globalThis.fetch=async(p)=>{
     json:async()=>JSON.parse(fs.readFileSync(abs))};
 };
 const {buildAttestation,embedSignature}=await import('../output.js');
+const {nextDueForModel}=await import('../regions/flanders.js');
+
+test('the Flanders cleaning model uses the annual cleaning date, not the 2-year cycle',()=>{
+  const data={controlDate:'2026-01-31',fuel:'Gasvormig'};
+  const cleaning=nextDueForModel('fl-reiniging',data.controlDate,data);
+  const combustion=nextDueForModel('fl-verbranding',data.controlDate,data);
+  assert.equal(cleaning.date.getFullYear(),2027);
+  assert.equal(combustion.date.getFullYear(),2028);
+});
+
+test('buildAttestation selects the cleaning model for the cleaning document',async()=>{
+  const data={fuel:'Gasvormig',document:'Verbrandingsattest + reinigingsattest',controlDate:'2026-01-31'};
+  const blob=await buildAttestation({region:'flanders',data});
+  assert.equal(blob.type,'application/pdf');
+  assert.equal(blob.audit.template.model,'fl-reiniging');
+  assert.equal(nextDueForModel(blob.audit.template.model,data.controlDate,data).date.getFullYear(),2027);
+});
+
+test('the Brussels data-prep payload carries the computed next-control date',async()=>{
+  const blob=await buildAttestation({region:'brussels',data:{fuel:'Gaz',controlDate:'2026-01-31',
+    conformity:'CONFORME',signature:{v:1,typed:'Jan Jansen'}}});
+  const payload=JSON.parse(await blob.text());
+  assert.equal(payload.schemaVersion,2);
+  assert.equal(payload.data.signature,undefined); // signature is personal data
+  assert.equal(payload.data.nextDueDate,'31/01/2028'); // +2 years for gas
+  const nonConform=await buildAttestation({region:'brussels',data:{fuel:'Gaz',controlDate:'2026-01-31',conformity:'NON CONFORME'}});
+  assert.equal(JSON.parse(await nonConform.text()).data.nextDueDate,'30/06/2026'); // +5 months
+});
 
 for(const conformity of ['CONFORME','NON CONFORME']){
   test(`Brussels solid-fuel PDF prints the ${conformity.toLowerCase()} deadline`,async()=>{
@@ -68,6 +96,25 @@ test('Wallonia calibrated output tolerates malformed persisted scalars',async()=
   assert.equal(blob.type,'application/pdf');
 });
 
+test('Brussels ≥1000 kW appends the ≥1 MW annex with its own measurements',async()=>{
+  const blob=await buildAttestation({region:'brussels',data:{fuel:'Solide',
+    controlDate:'2026-01-31',conformity:'CONFORME',powerKw:'1200',annex1mw:true,
+    o2:'5',co2:'10',co:'200',flueTemp:'180',draughtPa:'12'}});
+  assert.equal(blob.type,'application/pdf');
+  const doc=await globalThis.window.PDFLib.PDFDocument.load(await blob.arrayBuffer());
+  // 4 official pages + the standalone ≥1 MW annex.
+  assert.equal(doc.getPageCount(),5);
+  assert.equal(blob.audit.annex?.src,'assets/br-1mw-annex.pdf');
+  for(const key of ['draughtPa','o2','co2','co','flueTemp']){
+    assert.ok(blob.audit.printed.includes(`annex.${key}`),`annex.${key} not printed`);
+    // The inapplicable < 1 MW page must not be filled for a ≥1000 kW job.
+    assert.ok(!blob.audit.printed.includes(key),`${key} printed on the < 1 MW page`);
+  }
+  assert.ok(!blob.audit.warnings.some(w=>w.startsWith('br-1mw-annex.pdf:')));
+  // The annex is landscape, like the <1 MW page, but is a distinct page.
+  assert.ok(doc.getPages()[4].getWidth()>doc.getPages()[4].getHeight());
+});
+
 test('shipped Brussels solid-fuel PDF is a structurally valid 4-page document',async()=>{
   // Structural gate on the only PDF the app actually generates (output.js).
   // The Wallonia/Flanders path is browser-rendered HTML; the former PyMuPDF
@@ -95,6 +142,91 @@ test('Wallonia global verdict cannot contradict a failing comparison column',asy
   assert.ok(blob.audit.printed.includes('verdict:global:non OK'));
 });
 
+test('a tampered official model fails the template stage instead of drawing stale coordinates',async()=>{
+  const prior=globalThis.fetch;
+  globalThis.fetch=async p=>{
+    if(String(p).includes('br-solid-fuel-model.pdf')){
+      const bytes=Buffer.from(fs.readFileSync(new URL('../assets/br-solid-fuel-model.pdf',import.meta.url)));
+      bytes[0]^=0xff;
+      return {ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
+    }
+    return prior(p);
+  };
+  try{
+    await assert.rejects(
+      buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}}),
+      e=>e.stage==='template');
+  }finally{ globalThis.fetch=prior; }
+});
+
+test('a tampered Wallonia reference model fails the template stage',async()=>{
+  const prior=globalThis.fetch;
+  globalThis.fetch=async p=>{
+    if(String(p).includes('wa-attestation-blank.pdf')){
+      const bytes=Buffer.from(fs.readFileSync(new URL('../assets/wa-attestation-blank.pdf',import.meta.url)));
+      bytes[0]^=0xff;
+      return {ok:true,arrayBuffer:async()=>bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength)};
+    }
+    return prior(p);
+  };
+  try{
+    await assert.rejects(buildAttestation({region:'wallonia',data:{controlDate:'2026-01-31'}}),
+      e=>e.stage==='template');
+  }finally{ globalThis.fetch=prior; }
+});
+
+test('an oversized image dimension is rejected before decoding',async()=>{
+  // 20000x20000 PNG header with no pixel data: a byte-size-only guard passes it.
+  const bytes=new Uint8Array(24);
+  bytes.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a],0);
+  const dim=20000;
+  bytes[16]=(dim>>>24)&255; bytes[17]=(dim>>>16)&255; bytes[18]=(dim>>>8)&255; bytes[19]=dim&255;
+  bytes[20]=(dim>>>24)&255; bytes[21]=(dim>>>16)&255; bytes[22]=(dim>>>8)&255; bytes[23]=dim&255;
+  const file={name:'ticket.png',type:'image/png',size:bytes.length,arrayBuffer:async()=>bytes.buffer};
+  await assert.rejects(
+    buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}},
+      new Map([['tickets',[file]]])),
+    e=>e.stage==='attachment'&&/volumineuse/.test(e.message));
+});
+
+test('Wallonia never prints OK when no verdict was computed',async()=>{
+  const blob=await buildAttestation({region:'wallonia',data:{
+    controlDate:'2026-01-31',fuel:'Gazeux',year:2005,unitOrPulsed:'air pulsé'}});
+  assert.ok(blob.audit.printed.includes('verdict:global:blank'));
+  assert.ok(!blob.audit.printed.includes('verdict:global:OK'));
+});
+
+test('attachments are capped by total page count',async()=>{
+  const doc=await globalThis.window.PDFLib.PDFDocument.create();
+  for(let i=0;i<61;i++) doc.addPage([595,842]);
+  const bytes=await doc.save();
+  const file={name:'many.pdf',type:'application/pdf',size:bytes.length,arrayBuffer:async()=>bytes};
+  await assert.rejects(
+    buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}},
+      new Map([['tickets',[file]]])),
+    e=>e.stage==='attachment');
+});
+
+test('copied attachment pages carry no PDF actions or annotations',async()=>{
+  const {PDFDict,PDFName,PDFHexString}=globalThis.window.PDFLib;
+  const doc=await globalThis.window.PDFLib.PDFDocument.create();
+  const page=doc.addPage([300,300]);
+  const uri=PDFDict.withContext(doc);
+  uri.set(PDFName.of('S'),PDFName.of('URI'));
+  uri.set(PDFName.of('URI'),PDFHexString.fromText('https://example.test'));
+  const aa=PDFDict.withContext(doc);
+  aa.set(PDFName.of('O'),uri);
+  page.node.set(PDFName.of('AA'),aa);
+  const bytes=await doc.save();
+  const file={name:'ticket.pdf',type:'application/pdf',size:bytes.length,arrayBuffer:async()=>bytes};
+  const blob=await buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}},
+    new Map([['tickets',[file]]]));
+  const out=await globalThis.window.PDFLib.PDFDocument.load(await blob.arrayBuffer());
+  const attached=out.getPages()[4];
+  assert.equal(attached.node.get(PDFName.of('AA')),undefined);
+  assert.equal(attached.node.get(PDFName.of('Annots')),undefined);
+});
+
 test('oversized attachment is rejected before its bytes are decoded',async()=>{
   let decoded=false;
   const file={
@@ -120,7 +252,7 @@ test('Brussels declaration words are pinned in the option map',async()=>{
 
 test('coordinate-bearing assets are hash-pinned to their current bytes',()=>{
   const hashes=JSON.parse(fs.readFileSync(new URL('../assets/template-hashes.json',import.meta.url),'utf8'));
-  for(const name of ['checkbox-rects.json','br-option-marks.json','wa-attestation-blank.pdf']){
+  for(const name of ['checkbox-rects.json','br-option-marks.json','wa-attestation-blank.pdf','br-1mw-annex.pdf']){
     const bytes=fs.readFileSync(new URL(`../assets/${name}`,import.meta.url));
     assert.equal(hashes[name],createHash('sha256').update(bytes).digest('hex'),`${name} hash drifted`);
   }

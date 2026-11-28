@@ -10,7 +10,7 @@
 // measured from the official form. Checkboxes are drawn at fixed positions and
 // ticked with a red fill + check.
 import {evaluateCriteria} from './wallonia-criteria.js';
-import {parseNumber,scalarText} from '../input-validation.js';
+import {parseNumber,scalarText} from '../validation-scalars.js';
 
 const W=595.32,H=841.92,RIGHT=W-42;
 // pdf-lib is loaded lazily (see app.js ensurePdfLibs), so colors and the
@@ -33,7 +33,7 @@ function fmtDots(v){
 }
 function has(v,re){ return v!=null&&v!==''&&re.test(scalarText(v)); }
 
-function page(doc,font){
+function page(doc,font,audit){
   const p=doc.addPage([W,H]);
   const T=(s,x,y,size=9,color=INK,maxW)=>{
     if(s==null||s==='') return;
@@ -41,11 +41,18 @@ function page(doc,font){
     if(!v) return;
     if(maxW&&font.widthOfTextAtSize(v,size)>maxW){
       // clip to the cell: wrap to at most 2 lines, never push other elements
-      const words=v.split(/\s+/); let line='',lines=[];
-      for(const w of words){ const nx=line?line+' '+w:w;
-        if(font.widthOfTextAtSize(nx,size)<=maxW||!line) line=nx; else{ lines.push(line); line=w; } }
-      if(line) lines.push(line);
-      lines.slice(0,2).forEach((ln,i)=>p.drawText(ln,{x,y:H-y-size*0.9+i*(size+2),size,font,color}));
+      const words=v.split(/\s+/); let line='',lines=[],truncated=false;
+      for(const w of words){
+        if(lines.length>=2){ truncated=true; break; }
+        const nx=line?line+' '+w:w;
+        if(font.widthOfTextAtSize(nx,size)<=maxW||!line) line=nx;
+        else{ lines.push(line); line=w; }
+      }
+      if(line&&lines.length<2) lines.push(line);
+      else if(line) truncated=true;
+      if(truncated&&audit) audit.clipped.push('text-field');
+      // PDF y grows upward; later wrapped lines must be drawn BELOW the first.
+      lines.forEach((ln,i)=>p.drawText(ln,{x,y:H-y-size*0.9-i*(size+2),size,font,color}));
       return;
     }
     p.drawText(v,{x,y:H-y-size*0.9,size,font,color});
@@ -59,24 +66,14 @@ function page(doc,font){
   const opt=(x,y,label,checked,size=8)=>box(x,y,checked,size);
   const field=(y,label,value,valX,valW,labelX=60,size=9)=>{
     T(label,labelX,y,size,SOFT,valX-labelX-4);
-    line(valX,y+2.5,valX+valW);
+    // Underline below the baseline, never through the glyphs.
+    line(valX,y+size+2,valX+valW);
     if(value!=null&&value!=='') T(value,valX+2,y,size,INK,valW-4);
   };
   return {p,T,line,box,opt,field};
 }
 
-// option row: label at labelX, then (box,label) pairs starting at startX
-function optRow(P,label,y,items,selected,labelX=60,startX=120){
-  P.T(label,labelX,y,8.5,SOFT,startX-labelX-4);
-  let x=startX;
-  for(const [text,re] of items){
-    const hit=has(selected,re);
-    P.opt(x,y-1,text,hit);
-    x+= (P.p, 0); // advance handled by caller widths
-    break; // items carry explicit x below
-  }
-}
-// explicit option list: each item has its own box x
+// Explicit option list: each item carries its own measured box x.
 function opts(P,y,items,selected){
   for(const [text,re,bx,labelDx] of items){
     const hit=has(selected,re);
@@ -94,10 +91,11 @@ async function masthead(doc,P,logos){
     P.p.drawImage(img,{x:pos.x,y:H-pos.y-h,width:w,height:h});
   }
   P.T('Attestation de contrôle d’un générateur de chaleur',60,108,15,INK,480);
-  P.line(60,120,535,INK,1);
+  // Below the 15pt title's baseline, not through its glyphs.
+  P.line(60,126,535,INK,1);
 }
 
-export async function generateWallonia(data,fontBytes,logoBytes,audit){
+export async function generateWallonia(data,fontBytes,logoBytes,audit,referenceBytes=null){
   initColors();
   const doc=await window.PDFLib.PDFDocument.create();
   if(globalThis.window?.fontkit) doc.registerFontkit(globalThis.window.fontkit);
@@ -107,10 +105,10 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   const cmp=k=>{ const ck='cmp'+k[0].toUpperCase()+k.slice(1); return (d[ck]==='OK'||d[ck]==='non OK')?d[ck]:ev.results[k].verdict; };
 
   /* ===================== PAGE 1 ===================== */
-  let P=page(doc,font); await masthead(doc,P,logoBytes);
+  let P=page(doc,font,audit); await masthead(doc,P,logoBytes);
   // header row
   P.field(124,'Date du contrôle :',fmtDots(d.controlDate),127,90,60);
-  P.T('N° attestation(1) :',298,124,9,SOFT,80); P.line(365,126.5,455); P.T(d.attestNumber||'',367,124,9,INK,80);
+  P.T('N° attestation(1) :',298,124,9,SOFT,80); P.line(365,135,455); P.T(d.attestNumber||'',367,124,9,INK,80);
   // technicien / demandeur headers
   P.T('Technicien(2)',60,144,9,SOFT); P.T('Le demandeur du contrôle',301,144,9,SOFT);
   P.T('Technicien agréé',73,158,8.5,INK);
@@ -121,19 +119,21 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   P.box(306,178,has(d.requester,/autre/i)); P.T('Autre (préciser)',318,179,8.5,INK);
   // tech identity
   P.field(190,'Nom et prénom :',d.techName,149,150,60);
-  P.T('Nom et prénom :',301,190,9,SOFT,90); P.line(391,192.5,500); P.T(d.clientName||'',393,190,9,INK,105);
+  P.T('Nom et prénom :',301,190,9,SOFT,90); P.line(391,201,500); P.T(d.clientName||'',393,190,9,INK,105);
   P.field(201,'N° d’agrément (si CL ou CG) :',d.techAgrement,163,120,60);
   P.T('Entreprise (si pertinent) :',301,201,9,SOFT,90);
   P.field(212,'Nom entreprise :',d.company,149,150,60);
-  P.T('Rue :',301,212,9,SOFT,40); P.line(391,214.5,470); P.T(d.clientStreetName||d.clientStreet||'',393,211,9,INK,75);
-  P.T('N° :',496,212,9,SOFT,20); P.line(510,214.5,560); P.T(d.clientStreetNumber||'',512,211,9,INK,45);
+  P.T('Rue :',301,212,9,SOFT,40); P.line(391,222,470); P.T(d.clientStreetName||d.clientStreet||'',393,211,9,INK,75);
+  P.T('N° :',496,212,9,SOFT,20); P.line(510,222,560); P.T(d.clientStreetNumber||'',512,211,9,INK,45);
   P.field(223,'Tél :',d.techPhone,91,60,60);
-  P.T('Fax ou courriel :',165,223,9,SOFT,55); P.line(222,225.5,290); P.T(d.techEmail||'',224,223,9,INK,64);
-  P.T('Code postal & localité :',301,223,9,SOFT,88); P.line(391,225.5,500); P.T(d.clientCity||'',393,222,9,INK,105);
-  P.T('Tél :',301,233,9,SOFT,40);
+  P.T('Fax ou courriel :',165,223,9,SOFT,55); P.line(222,234,290); P.T(d.techEmail||'',224,223,9,INK,64);
+  P.T('Code postal & localité :',301,223,9,SOFT,88); P.line(391,233,500); P.T(d.clientCity||'',393,222,9,INK,105);
   P.field(233,'N° Entreprise (BCE) :',d.bce,149,150,60);
-  P.T('Fax ou courriel :',301,233,9,SOFT,55);
-  P.T('Localisation du générateur si différente :',301,248,9,SOFT,200); P.T(d.applianceLocation||'',301,260,9,INK,230);
+  // Client phone and email are collected but were previously never drawn; the
+  // two labels also shared the same row and overlapped each other.
+  P.T('Tél :',301,233,8.5,SOFT,40); P.line(391,243.5,470); P.T(d.clientPhone||'',393,233,8.5,INK,75);
+  P.T('Courriel :',301,244,8.5,SOFT,50); P.line(391,254.5,500); P.T(d.clientEmail||'',393,244,8.5,INK,105);
+  P.T('Localisation du générateur si différente :',301,258,8.5,SOFT,200); P.T(d.applianceLocation||'',301,268,8.5,INK,230);
   // combustibles
   P.T('Combustibles',60,276,10,RED); P.line(60,286,535,RED,1);
   P.T('(si multicombustible, mentionner les différents combustibles)',129,276,7.5,SOFT,300);
@@ -164,14 +164,21 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   // nameplate — short labels + generous row spacing prevent wrap collisions
   P.field(415,'Année constr.(4) :',d.year,160,60,62);
   P.field(430,'Marque :',d.make,120,80,62);
-  P.T('Type :',195,430,8,SOFT,22); P.line(218,432.5,292); P.T(d.model||d.burnerModel||'',220,430,8,INK,70);
+  P.T('Type :',195,430,8,SOFT,22); P.line(218,440,292); P.T(d.model||d.burnerModel||'',220,430,8,INK,70);
   P.field(445,'N° série :',d.serial,120,170,62);
   P.field(460,'Puiss. utile :',d.powerKw,135,55,62); P.T('kW',196,462,8,SOFT,18);
   // fluide / production (right col)
   P.T('Fluide caloporteur',301,437,8,SOFT,80);
-  opts(P,437,[['Eau',/eau/i,372],['Vapeur basse pression',/vapeur/i,426],['Huile thermique',/huile/i,372]],d.fluid);
+  // Each option needs its own box; sharing x=372 made Eau and Huile thermique
+  // overlap and ticked the wrong printed choice.
+  opts(P,437,[['Eau',/eau/i,372],['Vapeur basse pression',/vapeur/i,410]],d.fluid);
+  // Huile thermique needs its own row: measured widths (Eau 16pt, Vapeur 97pt,
+  // Huile 69pt at 8.5pt) cannot fit three options in the 234pt column.
+  opts(P,448,[['Huile thermique',/huile/i,372]],d.fluid);
   P.T('Production de chaleur',301,459,8,SOFT,80);
-  opts(P,459,[['Chauffage',/^chauffage/i,372],['ECS',/^ecs/i,426],['Chauff. + ECS',/chauff.*ecs|ecs.*chauff/i,472]],d.production);
+  // Anchor the single option: /^chauffage/i also matched "Chauffage + ECS",
+  // ticking two mutually exclusive boxes.
+  opts(P,459,[['Chauffage',/^chauffage$/i,372],['ECS',/^ecs/i,426],['Chauff. + ECS',/chauff.*ecs|ecs.*chauff/i,462]],d.production);
   // ventilation
   P.T('Ventilation local de chauffe – Amenée d’air comburant – Evacuation des gaz de combustion',60,480,9,RED,480); P.line(60,490,535,RED,1);
   P.T('Introduction de la demande initiale de permis d’urbanisme du bâtiment contenant le local de chauffe(6) :',60,500,8.5,INK,480);
@@ -193,7 +200,7 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   P.box(66,695,has(d.orifices,/absent/i)); P.T('Absent et techniquement non réalisable',78,696,8.5,INK);
 
   /* ===================== PAGE 2 ===================== */
-  P=page(doc,font); await masthead(doc,P,logoBytes);
+  P=page(doc,font,audit); await masthead(doc,P,logoBytes);
   P.T('Respect des critères de bon fonctionnement',60,109,13,INK,480);
   P.T('(installations alimentées en combustibles liquides ou gazeux)',60,124,9,SOFT,480);
   P.line(60,134,535,INK,1);
@@ -225,9 +232,12 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   // evaluateCriteria covers all six columns, and each column also has a manual
   // comparison override. Never print OK while any of them reads "non OK".
   const anyColumnBad=['smoke','flueTemp','co2','o2','co','efficiency'].some(k=>cmp(k)==='non OK');
-  const g=(ev.globalResult==='non OK'||anyColumnBad)?'non OK':(d.globalResult||ev.globalResult||'OK');
-  P.T(g,cmpCols[0],ay+30,8.5,g==='non OK'?RED:INK,60);
-  if(audit) audit.printed.push(`verdict:global:${g}`);
+  // "No applicable rule" must never be printed as a green OK.
+  const g=(ev.globalResult==='non OK'||anyColumnBad)?'non OK':(d.globalResult||ev.globalResult||'');
+  if(g){
+    P.T(g,cmpCols[0],ay+30,8.5,g==='non OK'?RED:INK,60);
+    if(audit) audit.printed.push(`verdict:global:${g}`);
+  }else if(audit) audit.printed.push('verdict:global:blank');
   // tickets + complementary
   P.T('ATTENTION : les tickets sur lesquels figurent les résultats des mesures, mentionnant l’heure et la date, doivent être agrafés.',60,ay+52,8,SOFT,480);
   P.T('Dérogation : transmission électronique via un protocole fermé non modifiable par l’opérateur.',60,ay+64,8,SOFT,480);
@@ -247,7 +257,7 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   P.T('En cas de non conformité -> Causes et actions :',60,ay+322,8.5,INK,300); P.T(d.defects||'',200,ay+322,8.5,INK,330);
 
   /* ===================== PAGE 3 ===================== */
-  P=page(doc,font); await masthead(doc,P,logoBytes);
+  P=page(doc,font,audit); await masthead(doc,P,logoBytes);
   P.T('Réalisation d’un diagnostic approfondi (si Pnom > 20 kW)',60,109,12,INK,480); P.line(60,122,535,INK,1);
   if((parseNumber(d.powerKw)??0)>20){
     const diag=[
@@ -286,7 +296,7 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   } else P.T('Non applicable — puissance nominale ≤ 20 kW.',60,150,9,SOFT,480);
 
   /* ===================== PAGE 4 ===================== */
-  P=page(doc,font); await masthead(doc,P,logoBytes);
+  P=page(doc,font,audit); await masthead(doc,P,logoBytes);
   P.T('Prochaines interventions',60,109,13,INK,480); P.line(60,122,535,INK,1);
   const fu=d.followUp||'';
   const row=(y,label,re,a,b)=>{
@@ -301,10 +311,10 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   row(218,'Entretien conseillé par le constructeur',/entretien/i,d.maintenanceDate,null);
   row(244,'Diagnostic approfondi',/diagnostic/i,d.diagnosticFrom,d.diagnosticTo);
   P.T('Attestation de contrôle établie',60,300,9,SOFT);
-  P.T(d.techSignatureName||d.techName||'',60,322,9,INK,220); P.line(60,326,280);
+  P.T(d.techSignatureName||d.techName||'',60,322,9,INK,220); P.line(60,333,280);
   P.T('(signature du technicien)',60,340,8,SOFT);
   P.T('Attestation reçue par',301,300,9,SOFT);
-  P.T(d.recipientName||d.clientName||'',301,322,9,INK,220); P.line(301,326,535);
+  P.T(d.recipientName||d.clientName||'',301,322,9,INK,220); P.line(301,333,535);
   P.T(d.recipientCapacity?`en qualité de ${scalarText(d.recipientCapacity)}`:'',301,340,8,SOFT,220);
   const notice=[
     'ATTENTION : En cas de constatation d’un danger pour les utilisateurs du générateur contrôlé ou pour toute autre',
@@ -330,9 +340,8 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
     if(audit) audit.warnings.push('Modèle officiel (pages 5–9) indisponible — attestation incomplète');
   };
   try{
-    const r=await fetch('assets/wa-attestation-blank.pdf');
-    if(r&&r.ok){
-      const src=await window.PDFLib.PDFDocument.load(await r.arrayBuffer());
+    if(referenceBytes){
+      const src=await window.PDFLib.PDFDocument.load(referenceBytes);
       const copied=await doc.copyPages(src,[4,5,6,7,8]);
       copied.forEach(p=>doc.addPage(p));
     }else missingReference();

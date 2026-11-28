@@ -1,5 +1,5 @@
 // Wallonia — Attestation de contrôle d'un générateur de chaleur (AWAC model)
-import {parseNumber,scalarText} from '../input-validation.js';
+import {parseNumber,scalarText} from '../validation-scalars.js';
 const F = (key, label, type='text', extra={}) => ({key,label,type,...extra});
 const req = f => ({...f,required:true});
 const addMonths=(date,months)=>{
@@ -17,6 +17,11 @@ const addYears=(date,years)=>{
   d.setDate(Math.min(day,last));
   return d;
 };
+// The 3-month residential deferral is limited to dwellings and to one use.
+const residentialEligible=data =>
+  /habitation|résidentiel/i.test(scalarText(data?.building)) &&
+  data?.residentialDeferralUsed==='Non' &&
+  !/^oui$/i.test(scalarText(data?.safetyRisk));
 
 export const wallonia = {
   id: 'wallonia',
@@ -24,7 +29,6 @@ export const wallonia = {
   rule: '#b23a2b',
   lang: 'fr',
   output: 'pdf',
-  background: 'assets/wa-attestation-bg.pdf',
   // Recognition validation lives in input-validation.js (recognitionPattern),
   // the single source of truth shared by the wizard and the profile editor.
 
@@ -62,8 +66,24 @@ export const wallonia = {
         conflict: gas && kw === 100,
         note: `Contrôle à réaliser entre le ${fmt(from)} et le ${fmt(to)}${caveat}` };
     },
-    nonConformity(date){ return addMonths(date,5); },
-    residentialException(data){ return /habitation|résidentiel/i.test(scalarText(data.building)); }
+    // Art. 13 §5: the baseline is 5 months, reduced to 3 months for a dwelling
+    // controlled between 1 September and 30 April, once only.
+    nonConformity(date,data){
+      const year=Number(String(date).slice(0,4));
+      const month=Number(String(date).slice(5,7));
+      const day=Number(String(date).slice(8,10));
+      const control=new Date(year,month-1,day);
+      const seasonal=month>=9 || month<=4;
+      if(seasonal && residentialEligible(data)){
+        const three=addMonths(date,3);
+        // Official logigramme: "3 mois maximum, et au plus tard jusqu'au 31 mars".
+        const cap=new Date(month>=9?year+1:year,2,31);
+        const capped=three>cap?cap:three;
+        if(capped>=control) return capped;
+      }
+      return addMonths(date,5);
+    },
+    residentialException(data){ return residentialEligible(data); }
   },
 
   steps: [
@@ -167,6 +187,8 @@ export const wallonia = {
       F('diagAfter2015','Modification après 30/04/2015 ?','select',{options:['OUI','NON']}),
       F('diagTwoYears','Au moins 2 ans ?','select',{options:['OUI','NON']}),
       F('diagDeferred','Déjà reporté ?','select',{options:['OUI','NON']}),
+      F('safetyRisk','Risque pour la sécurité des personnes ?','select',{options:['OUI','NON'],
+        hint:'Un risque (explosion, CO, autres) impose la mise à l’arrêt : aucun délai de remise en service.'}),
       req(F('conformity','Déclaration de conformité','select',{options:['CONFORME','NON CONFORME']})),
       F('defects','Causes / actions','textarea'),
       F('regulationMode','Régulation','select',{options:['AUTO','MAN']}),
@@ -180,6 +202,8 @@ export const wallonia = {
       F('followUp','Prochaine intervention','select',{options:[
         'Prochaine inspection périodique','Contrôle de mise en conformité',
         'Remise en service','Entretien conseillé','Diagnostic approfondi']}),
+      F('residentialDeferralUsed','Déjà bénéficié du délai de 3 mois (art. 13 §5)','select',
+        {options:['Non','Oui'],hint:'Le délai réduit de 3 mois ne peut être appliqué qu’une fois.'}),
       F('techSignatureName','Attestation établie par (nom)'),
       F('recipientName','Attestation reçue par (nom)'),
       F('recipientCapacity','En qualité de'),

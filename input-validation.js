@@ -1,37 +1,16 @@
 import {optionValues} from './lang.js';
 import {isSignatureEmpty} from './signature.js';
+import {scalarText,parseNumber,isValidDate} from './validation-scalars.js';
+import {evaluateCriteria} from './regions/wallonia-criteria.js';
+import {computeVerdicts as flandersVerdicts} from './regions/flanders-criteria.js';
+// Re-exported so existing consumers keep importing scalars from this module.
+export {scalarText,parseNumber,isValidDate};
 
 export function isEmpty(value){
   if(value==null) return true;
   if(typeof value==='string') return value.trim()==='';
   if(Array.isArray(value)) return value.length===0;
   return false;
-}
-
-// Persisted JSON can contain objects with a null toString/valueOf. Never let
-// such a value crash a predicate or renderer before the user can correct it.
-export function scalarText(value){
-  if(typeof value==='string') return value;
-  if(typeof value==='number'||typeof value==='boolean') return String(value);
-  return '';
-}
-
-export function parseNumber(value){
-  if(typeof value==='number') return Number.isFinite(value)?value:null;
-  if(typeof value!=='string') return null;
-  const text=value.trim();
-  if(!text || !/^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(text)) return null;
-  const number=Number(text.replace(',','.'));
-  return Number.isFinite(number)?number:null;
-}
-
-export function isValidDate(value){
-  if(typeof value!=='string') return false;
-  const match=/^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if(!match) return false;
-  const year=Number(match[1]), month=Number(match[2]), day=Number(match[3]);
-  if(year<1900 || month<1 || month>12 || day<1) return false;
-  return day<=new Date(Date.UTC(year,month,0)).getUTCDate();
 }
 
 export function isValidTime(value){
@@ -73,7 +52,13 @@ function numericFieldError(field,value){
   if(number===null) return 'invalid';
   if(field.min!=null && number<field.min) return 'invalid';
   if(field.max!=null && number>field.max) return 'invalid';
-  if(field.step!=null && field.step!=='any' && !Number.isInteger(number/field.step)) return 'invalid';
+  // Fractional steps (0.1, 0.05…) suffer binary rounding: 0.3/0.1 is
+  // 2.9999999999999996. Compare with a small tolerance instead.
+  if(field.step!=null && field.step!=='any'){
+    const step=Number(field.step);
+    if(Number.isFinite(step) && step>0 &&
+       Math.abs(number/step-Math.round(number/step))>1e-9) return 'invalid';
+  }
   return null;
 }
 
@@ -154,17 +139,19 @@ export function measurementVerdict(field,value,rule,invalid=false){
 }
 
 export function recognitionPattern(region,data){
-  const category=typeof data.techCategory==='string'?data.techCategory:'';
+  // One canonical (lowercased) category so recognitionRequired and this
+  // resolver can never disagree on a legacy/imported draft's casing.
+  const category=typeof data.techCategory==='string'?data.techCategory.toLowerCase():'';
   if(region==='flanders'){
     if(category.includes('gasvormige')) return /^GV\d{5}$/i;
     if(category.includes('vloeibare')) return /^TV\d{5}$/i;
-    if(category.includes('VA+')) return /^VA\+\d{5}$/i;
+    if(category.includes('va+')) return /^VA\+\d{5}$/i;
   }
   if(region==='brussels'){
-    if(/\bGII\b/.test(category)) return /^GII$/i;
-    if(/\bGI\b/.test(category)) return /^GI$/i;
-    if(/\bL\b/.test(category)) return /^L$/i;
-    if(category.includes('RESCERT')) return /^RESCERT$/i;
+    if(/\bgii\b/.test(category)) return /^GII$/i;
+    if(/\bgi\b/.test(category)) return /^GI$/i;
+    if(/\bl\b/.test(category)) return /^L$/i;
+    if(category.includes('rescert')) return /^RESCERT$/i;
   }
   if(region==='wallonia' && recognitionRequired(region,data)){
     return /^(?:(?:GII|GI|L)[\s-]?)?\d{1,7}$/i;
@@ -239,7 +226,7 @@ export function validateWorkflow(config,data,files){
   const agreement=visible.find(field=>field.key==='techAgrement');
   const pattern=recognitionPattern(config.id,value);
   if(agreement && pattern){
-    const entered=scalarText(value.techAgrement);
+    const entered=scalarText(value.techAgrement).trim();
     if(isEmpty(value.techAgrement) && recognitionRequired(config.id,value)) errors.techAgrement='required';
     else if(!isEmpty(value.techAgrement) && (!entered || !pattern.test(entered))) errors.techAgrement='invalid';
   }
@@ -247,8 +234,10 @@ export function validateWorkflow(config,data,files){
   if(config.id==='wallonia'){
     const legacy=!isEmpty(value.clientStreet);
     const split=!isEmpty(value.clientStreetName) && !isEmpty(value.clientStreetNumber);
-    if(!legacy && !split) errors.clientStreetName='required';
-    else if(!isEmpty(value.clientStreetName) && isEmpty(value.clientStreetNumber)) errors.clientStreetNumber='required';
+    // Flag the field that is actually missing. The old first branch marked the
+    // already-filled street name when only the number was absent.
+    if(!legacy && isEmpty(value.clientStreetName)) errors.clientStreetName='required';
+    if(!isEmpty(value.clientStreetName) && isEmpty(value.clientStreetNumber)) errors.clientStreetNumber='required';
     if(isValidDate(value.controlDate) && isValidDate(value.commissioningDate) && value.commissioningDate>value.controlDate)
       errors.commissioningDate='invalid';
     if(!walloniaFuelMatches(value.fuel,value.fuelDetail)) errors.fuelDetail='invalid';
@@ -258,6 +247,14 @@ export function validateWorkflow(config,data,files){
         else if(/^non$/i.test(scalarText(value[key]))) errors.conformity='invalid';
       }
       if(/non\s*ok/i.test(scalarText(value.globalResult))) errors.conformity='invalid';
+      // A stored verdict can be blank in a draft, so recompute from the current
+      // measurements. The technician's explicit cmp* answer still wins.
+      const failed=Object.entries(evaluateCriteria(value).results).some(([key,result])=>{
+        const explicit=value[`cmp${key[0].toUpperCase()}${key.slice(1)}`];
+        const verdict=(explicit==='OK'||explicit==='non OK')?explicit:result.verdict;
+        return verdict==='non OK';
+      });
+      if(failed) errors.conformity='invalid';
     }
     if(value.conformity==='NON CONFORME' && isEmpty(value.defects)) errors.defects='required';
     if(value.pumpIssue==='OUI' && isEmpty(value.regulationRemarks)) errors.regulationRemarks='required';
@@ -286,7 +283,18 @@ export function validateWorkflow(config,data,files){
       else if(power<1000 && value.annex1mw===true) errors.annex1mw='invalid';
     }
     if(value.conformity==='NON CONFORME' && isEmpty(value.defects)) errors.defects='required';
+    if(value.conformity==='CONFORME'){
+      for(const key of ['stopProtocol','safety','flueState','orifices','ventilation','draught','emissions','collectiveFlue'])
+        if(/^non$/i.test(scalarText(value[key]))) errors.conformity='invalid';
+    }
   }
+
+  if(config.id==='flanders' &&
+     /gasvormig/i.test(scalarText(value.fuel)) && isEmpty(value.unitOrPulsed))
+    errors.unitOrPulsed='required';
+  if(config.id==='flanders' && value.conformity==='Goed en veilig' &&
+     Object.values(flandersVerdicts(value)).includes('Niet OK'))
+    errors.conformity='invalid';
   const allowed=new Set(visible.map(field=>field.key));
   for(const key of Object.keys(errors)) if(!allowed.has(key)) delete errors[key];
   return errors;
@@ -298,7 +306,9 @@ export function validateEnteredFields(config,data){
   const fields=config.steps.flatMap(step=>step.fields);
   for(const key of Object.keys(errors)){
     const field=fields.find(f=>f.key===key);
-    if(errors[key]==='required' && isEmptyFieldValue(field,value[key])) delete errors[key];
+    // Cross-field requirements (e.g. Flanders gas burner) are owned by
+    // validateWorkflow, not by the field's own `required` flag.
+    if(errors[key]==='required' && field?.required && isEmptyFieldValue(field,value[key])) delete errors[key];
   }
   return errors;
 }

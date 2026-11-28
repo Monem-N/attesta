@@ -35,6 +35,8 @@ export function valueFor(data, key) {
     connection: () => d.connection || '', usage: () => d.usage || '', en437: () => d.en437 || '',
     gasConversion: () => d.gasConversion || '', fuel: () => d.fuel || '',
     remarks: () => d.remarks || '', defects: () => d.defects || '',
+    derogation: () => d.derogation || '',
+    tickets: () => Array.isArray(d.tickets) ? d.tickets.join(', ') : (d.tickets || ''),
     annex1mw: () => d.annex1mw ? 'OUI' : 'NON', logbook: () => d.logbook ? 'OUI' : 'NON',
     flueTemp: () => d.flueTemp ?? '', o2: () => d.o2 ?? '', co2: () => d.co2 ?? '', co: () => d.co ?? '',
     draught: () => d.draught ?? '', draughtPa: () => d.draughtPa ?? '',
@@ -92,8 +94,8 @@ export function renderBrusselsPrintHtml(state, templateHtml, signature) {
     if (!(field in winners)) winners[field] = selectedOption(field, data[field]);
     const checked = winners[field] != null && norm(winners[field]) === norm(option);
     el.classList.toggle('on', checked);
-    el.textContent = checked ? '✓' : '';
-    el.setAttribute('aria-checked', String(checked));
+    // Static print-only document: the glyph reads naturally with its label.
+    el.textContent = checked ? '☒' : '☐';
   });
   return '<!DOCTYPE html>' + doc.documentElement.outerHTML;
 }

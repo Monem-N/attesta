@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {
-  PROFILE_KEY, emptyProfile, normalizeProfile, loadProfile, saveProfile, clearProfile,
+  PROFILE_KEY, emptyProfile, normalizeProfile, loadProfile, saveProfile, clearProfile, hasProfileData,
   applyProfileToData, captureProfileFromData, profileFieldError, migrateProfile, PROFILE_VERSION,
 } from '../profile.js';
 
@@ -21,6 +21,23 @@ function makeStorage(){
   };
 }
 globalThis.localStorage=makeStorage();
+
+test('profile persistence reports success or failure to its caller',()=>{
+  globalThis.localStorage=makeStorage();
+  assert.equal(saveProfile({identity:{techName:'Jean'},recognition:{}}),true);
+  assert.equal(clearProfile(),true);
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw new Error('quota');},
+    removeItem:()=>{throw new Error('denied');}};
+  assert.equal(saveProfile({identity:{techName:'Jean'},recognition:{}}),false);
+  assert.equal(clearProfile(),false);
+  globalThis.localStorage=makeStorage();
+});
+
+test('an unrelated import object carries no profile data',()=>{
+  assert.equal(hasProfileData({}),false);
+  assert.equal(hasProfileData({foo:1}),false);
+  assert.equal(hasProfileData({identity:{techName:'Jean'},recognition:{}}),true);
+});
 
 test('emptyProfile has identity and empty recognition',()=>{
   assert.deepEqual(emptyProfile(),{v:1,identity:{},recognition:{}});
@@ -283,7 +300,10 @@ test('app.js routes draft reads through migrateDraft',()=>{
 
 test('app.js wires profile export and import in the editor',()=>{
   assert.match(appSource,/download\(blob,'attesta-profile\.json'\)/);
-  assert.match(appSource,/profileDraft=sanitizeProfileCategories\(migrateProfile\(parsed\)\)/);
+  assert.match(appSource,/profileDraft=migrated/);
+  assert.match(appSource,/saveProfile\(profileDraft\)/);
+  assert.match(appSource,/importPersistFailed/);
+  assert.match(appSource,/hasProfileData\(loadProfile\(\)\)/);
   assert.match(appSource,/profileImportFile/);
 });
 
@@ -301,6 +321,25 @@ test('update prompt is dismissible, in-flow, and reloads only on explicit click'
   assert.ok(click>=0&&listener>click,'controllerchange listener must be registered on click');
 });
 
+test('autosave is debounced and flushed on every exit path',()=>{
+  assert.match(appSource,/function queueSave\(\)/);
+  assert.match(appSource,/queueSave\(\);/);
+  assert.match(appSource,/await flushPendingSaves\(\)/);
+  assert.match(appSource,/addEventListener\('pagehide',\(\)=>\{ void flushPendingSaves\(\); \}\)/);
+  assert.match(appSource,/visibilityState==='hidden'\) void flushPendingSaves\(\)/);
+  assert.match(appSource,/pendingAttachmentWrites/);
+  // Signatures use the same queue, not a private timer the flush cannot see.
+  assert.doesNotMatch(appSource,/timer=setTimeout\(\(\)=>\{ save\(\); refreshFieldErrors\(\); \},150\)/);
+  const css=fs.readFileSync(path.join(root,'styles.css'),'utf8');
+  assert.match(css,/\.attached-list \.chip/);
+});
+
+test('draft migration canonicalizes legacy and unknown statuses',()=>{
+  assert.match(appSource,/legacyStatus=\{Done:'Issued',Ready:'Prepared'\}/);
+  assert.match(appSource,/if\(!STATUSES\.includes\(raw\.status\)\) raw\.status='Draft'/);
+});
+
 test('purge syncs the URL after resetting to home',()=>{
-  assert.match(appSource,/flashSaveStatus\(tr\(\)\.profileCleared\);\s*syncURL\(\);\s*render\(\);/);
+  assert.match(appSource,/flashSaveStatus\(allCleared\?tr\(\)\.profileCleared:tr\(\)\.profilePurgePartial\);\s*syncURL\(\);\s*render\(\);/);
+  assert.match(appSource,/PURGE_USER_DATA/); // worker owns cache names
 });

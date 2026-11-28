@@ -3,14 +3,15 @@
 // Deliberately exposes only .load — the sole PDFDocument method used below.
 // Add other methods here only once they are actually needed lazily.
 const PDFDocument={load:(...a)=>window.PDFLib.PDFDocument.load(...a)};
-import {flanders as flandersRegion, fmt as fmtDate} from './regions/flanders.js';
+import {flanders as flandersRegion, fmt as fmtDate, nextDueForModel, modelForDocument} from './regions/flanders.js';
 import {FL_MAPS, anchorOf, isPaired, explicitBoxes, flTextValue} from './regions/flanders-pdf.js';
+import {MODEL_ASSETS, SIGNATURE_BOX, modelAsset} from './regions/models.js';
 import {formatValue, wrapText, fieldWidth, boundsWarnings, emptyAudit, toPdfY} from './regions/pdf-render.js';
-import {LEGACY_MAPS} from './regions/legacy-maps.js';
+import {LEGACY_MAPS, BR_1MW_ANNEX} from './regions/legacy-maps.js';
 import {binaryIndex} from './regions/checkbox-vocab.js';
 import {walloniaComputed} from './regions/wallonia-pdf.js';
 import {generateWallonia} from './regions/wa-template.js';
-import {nextControlDate} from './regions/brussels.js';
+import {brussels as brusselsRegion, nextControlDate} from './regions/brussels.js';
 import {scalarText,isValidDate} from './input-validation.js';
 import {signatureDataURL,containFit,isPngDataURL} from './signature.js';
 
@@ -21,19 +22,34 @@ class PdfStageError extends Error{
   constructor(stage,message){ super(message); this.name='PdfStageError'; this.stage=stage; }
 }
 let FONT_BYTES=null, HASHES=null;
-async function templateHashes(){
+async function templateHashes(audit){
   if(!HASHES){
-    try{ const r=await fetch('assets/template-hashes.json'); HASHES=r.ok?await r.json():{}; }
-    catch(e){ HASHES={}; }
+    try{
+      const r=await fetch('assets/template-hashes.json');
+      if(!r.ok) throw new Error('bad response');
+      HASHES=await r.json();
+    }catch(e){
+      // Never memoize a failed load as a successful empty map.
+      if(audit) audit.warnings.push('template-hashes.json unavailable — coordinate verification skipped');
+      return {};
+    }
   }
   return HASHES;
 }
 async function verifyTemplate(name,bytes,audit){
-  const expected=(await templateHashes())[name];
-  if(!expected||!globalThis.crypto?.subtle) return;
+  const expected=(await templateHashes(audit))[name];
+  // Fail closed: an unavailable baseline is not the same as a passing check.
+  // A session-wide "already warned" flag would silence later exports.
+  if(!expected) throw new PdfStageError('template',`${name}: no hash baseline — verification unavailable`);
+  if(!globalThis.crypto?.subtle){
+    if(audit) audit.warnings.push('SHA-256 unavailable in this context — template verification skipped');
+    return;
+  }
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   const actual=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
-  if(actual!==expected) audit.warnings.push(`${name}: template hash mismatch — coordinates may be invalid`);
+  // Coordinates are calibrated to exact bytes. Drawing them onto a replaced
+  // model would produce a legal document with values in the wrong places.
+  if(actual!==expected) throw new PdfStageError('template',`${name}: template hash mismatch — coordinates may be invalid`);
 }
 async function loadFontBytes(){
   if(!FONT_BYTES){
@@ -45,27 +61,39 @@ async function loadFontBytes(){
   return FONT_BYTES;
 }
 
-const WAL={background:'assets/wa-attestation-bg.pdf'};
-const FLA={background:'assets/fl-model-verbrandingsattest.pdf'};
-const BRU={background:'assets/br-solid-fuel-model.pdf'};
-
 const ink = () => window.PDFLib.rgb(0.086,0.094,0.114);
-
-// Signature image boxes, PDF points, origin top-left. The image sits above the
-// printed line. Marked À VALIDER in docs/field-matrix.md.
-const SIGNATURE_BOX={
-  'br-solid':{page:0,x:54,y:681,w:180,h:17},
-  wallonia:{page:3,x:60,y:258,w:220,h:42},
-  'fl-verbranding':{page:0,x:29,y:721,w:180,h:40},
-  'fl-keuring':{page:0,x:25,y:705,w:180,h:32},
-  'fl-reiniging':{page:0,x:290,y:668,w:180,h:40},
-};
+// Signature geometry is owned by the model registry (regions/models.js).
 
 // The drawn/typed signature is personal data: never ship it in the JSON that
 // the user re-keys into the Bruxelles Environnement encoder.
 function withoutSignature(data){
-  if(!data||typeof data!=='object'||Array.isArray(data)||!('signature' in data)) return data;
+  if(!data||typeof data!=='object'||Array.isArray(data)) return data;
+  // Always shallow-copy: the caller adds a derived nextDueDate to the payload
+  // and must never mutate the persisted job data.
   const copy={...data}; delete copy.signature; return copy;
+}
+
+// Read image dimensions from the raw bytes BEFORE pdf-lib inflates a full
+// pixel bitmap. A small compressed PNG can still declare huge dimensions.
+function imageDimensions(bytes){
+  const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes);
+  if(b.length>=24 && b[0]===0x89 && b[1]===0x50 && b[2]===0x4e && b[3]===0x47)
+    return {width:((b[16]<<24)|(b[17]<<16)|(b[18]<<8)|b[19])>>>0,
+            height:((b[20]<<24)|(b[21]<<16)|(b[22]<<8)|b[23])>>>0};
+  if(b.length>=4 && b[0]===0xff && b[1]===0xd8){
+    let i=2;
+    while(i+9<b.length){
+      if(b[i]!==0xff){ i++; continue; }
+      const m=b[i+1];
+      if(m>=0xc0 && m<=0xcf && ![0xc4,0xc8,0xcc].includes(m))
+        return {height:(b[i+5]<<8)|b[i+6], width:(b[i+7]<<8)|b[i+8]};
+      if(m===0xd8||m===0xd9||m===0x01||(m>=0xd0&&m<=0xd7)){ i+=2; continue; }
+      const len=(b[i+2]<<8)|b[i+3];
+      if(len<2) break;
+      i+=2+len;
+    }
+  }
+  return null;
 }
 
 function base64ToBytes(dataUrl){
@@ -148,12 +176,15 @@ async function checkboxMap(model,audit){
   if(!BOXES){
     try{
       const r=await fetch('assets/checkbox-rects.json');
-      if(r.ok){
-        const bytes=await r.arrayBuffer();
-        await verifyTemplate('checkbox-rects.json',bytes,audit);
-        BOXES=JSON.parse(new TextDecoder().decode(bytes));
-      }else BOXES={};
-    }catch(e){ BOXES={}; }
+      if(!r.ok) throw new Error('bad response');
+      const bytes=await r.arrayBuffer();
+      await verifyTemplate('checkbox-rects.json',bytes,audit);
+      BOXES=JSON.parse(new TextDecoder().decode(bytes));
+    }catch(e){
+      if(e instanceof PdfStageError) throw e; // integrity failures must not degrade silently
+      if(audit) audit.warnings.push('checkbox-rects.json unavailable — printed boxes may be unticked');
+      return {}; // leave the cache null so the next export retries
+    }
   }
   return BOXES[model]||{};
 }
@@ -162,12 +193,15 @@ async function brOptionMap(audit){
   if(!BR_OPTIONS){
     try{
       const r=await fetch('assets/br-option-marks.json');
-      if(r.ok){
-        const bytes=await r.arrayBuffer();
-        await verifyTemplate('br-option-marks.json',bytes,audit);
-        BR_OPTIONS=JSON.parse(new TextDecoder().decode(bytes));
-      }else BR_OPTIONS={};
-    }catch(e){ BR_OPTIONS={}; }
+      if(!r.ok) throw new Error('bad response');
+      const bytes=await r.arrayBuffer();
+      await verifyTemplate('br-option-marks.json',bytes,audit);
+      BR_OPTIONS=JSON.parse(new TextDecoder().decode(bytes));
+    }catch(e){
+      if(e instanceof PdfStageError) throw e;
+      if(audit) audit.warnings.push('br-option-marks.json unavailable — printed options may be unmarked');
+      return {};
+    }
   }
   return BR_OPTIONS;
 }
@@ -290,7 +324,8 @@ async function appendFiles(doc, attachments, audit, pageSize){
   // A phone can be killed by a single export holding dozens of decoded photos
   // and copied PDF pages. Bound the work with a clear, local error instead.
   const MAX_ATTACHMENTS=20, MAX_ATTACHMENT_BYTES=25*1024*1024;
-  let count=0, totalBytes=0;
+  const MAX_ATTACHMENT_PAGES=60, MAX_IMAGE_PIXELS=20*1024*1024;
+  let count=0, totalBytes=0, totalPages=0;
   // Explicit geometry from the main document, so a landscape annex or a
   // 9-page model never imposes its first/last page size on ticket images.
   const geometry=pageSize||(()=>{ const p=doc.getPages()[0]; return p&&{w:p.getWidth(),h:p.getHeight()}; })()
@@ -298,11 +333,11 @@ async function appendFiles(doc, attachments, audit, pageSize){
   for(const [key,files] of attachments?.entries?.()||[]){
     if(!files) continue;
     for(const file of files){
-      if(++count>MAX_ATTACHMENTS) throw new PdfStageError('attachment',`Trop de pièces jointes (maximum ${MAX_ATTACHMENTS}).`);
       const name=file.name||'attachment';
       const isPdf=/\.pdf$/i.test(name)||file.type==='application/pdf';
       const isImage=/\.(png|jpe?g)$/i.test(name)||['image/png','image/jpeg','image/jpg'].includes(file.type);
       if(!isPdf&&!isImage){ skipped.push({field:key,name,reason:'unsupported type'}); continue; }
+      if(++count>MAX_ATTACHMENTS) throw new PdfStageError('attachment',`Trop de pièces jointes (maximum ${MAX_ATTACHMENTS}).`);
       try{
         // Check the declared size BEFORE materialising the bytes: a single
         // huge photo must not be decoded just to be rejected.
@@ -312,15 +347,31 @@ async function appendFiles(doc, attachments, audit, pageSize){
         totalBytes+=bytes.byteLength;
         if(totalBytes>MAX_ATTACHMENT_BYTES)
           throw new PdfStageError('attachment','Pièces jointes trop volumineuses pour cet appareil.');
+        // Reject huge declared dimensions before pdf-lib inflates the bitmap.
+        const dims=isImage?imageDimensions(bytes):null;
+        if(dims && dims.width*dims.height>MAX_IMAGE_PIXELS)
+          throw new PdfStageError('attachment','Image de pièce jointe trop volumineuse.');
         if(isPdf){
           const attached=await PDFDocument.load(bytes);
+          totalPages+=attached.getPageCount();
+          if(totalPages>MAX_ATTACHMENT_PAGES)
+            throw new PdfStageError('attachment',`Trop de pages dans les pièces jointes (maximum ${MAX_ATTACHMENT_PAGES}).`);
           const pages=await doc.copyPages(attached,attached.getPageIndices());
-          pages.forEach(page=>doc.addPage(page));
+          const PDFName=window.PDFLib?.PDFName;
+          for(const page of pages){
+            // Copied PDF pages keep /AA and /Annots, which can carry JavaScript,
+            // URI or launch actions. Evidence tickets must be inert.
+            if(PDFName){ page.node.delete(PDFName.of('AA')); page.node.delete(PDFName.of('Annots')); }
+            doc.addPage(page);
+          }
           appended.push({field:key,name,pages:pages.length,
             geometry:pages.map(p=>`${Math.round(p.getWidth())}x${Math.round(p.getHeight())}`)});
         }else{
           const image=/\.png$/i.test(name)||file.type==='image/png'
             ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+          if(image.width*image.height>MAX_IMAGE_PIXELS)
+            throw new PdfStageError('attachment','Image de pièce jointe trop volumineuse.');
+          totalPages++;
           const {w,h}=geometry;
           const page=doc.addPage([w,h]);
           const scale=Math.min((w-60)/image.width,(h-102)/image.height);
@@ -341,7 +392,6 @@ async function appendFiles(doc, attachments, audit, pageSize){
 }
 
 export async function buildAttestation(state,attachments){
-  const c=state.region==='wallonia'?WAL:state.region==='flanders'?FLA:BRU;
   const d=state.data;
   const audit=emptyAudit();
 
@@ -352,10 +402,16 @@ export async function buildAttestation(state,attachments){
         attachmentList.push({field:key,name:file.name,type:file.type||'application/octet-stream',size:file.size});
       }
     }
+    // The handoff payload must carry the same auto-computed deadline the PDF
+    // paths print, otherwise the technician has to recompute it by hand.
+    const payloadData=withoutSignature(d);
+    const deadline=isValidDate(d.controlDate)?nextControlDate(d):null;
+    if(deadline) payloadData.nextDueDate=fmtDate(deadline);
+    else delete payloadData.nextDueDate;
     const payload={ product:'Attesta', region:'brussels', mode:'manual-rekey',
-      schemaVersion:1, template:'brussels-data-prep-v1',
-      encoder:'https://peb-epb.brussels/att-frontoffice/pwa/index.html',
-      generatedAt:new Date().toISOString(), data:withoutSignature(d),
+      schemaVersion:2, template:'brussels-data-prep-v2',
+      encoder:brusselsRegion.encoder,
+      generatedAt:new Date().toISOString(), data:payloadData,
       attachments:attachmentList, attachmentStatus:'metadata-only',
       checklist:[
         'Open the BE encoder and create a new attestation',
@@ -368,15 +424,16 @@ export async function buildAttestation(state,attachments){
     return new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   }
 
-  let src=c.background, model=state.region, map=MAPS[state.region];
+  let model=state.region, map=MAPS[state.region];
   if(state.region==='flanders'){
-    const document=scalarText(d.document);
-    if(document.includes('Keuringsrapport')){ src='assets/fl-model-keuringsrapport.pdf'; model='fl-keuring'; }
-    else if(/reinigingsattest/i.test(document)){ src='assets/fl-model-reinigingsattest.pdf'; model='fl-reiniging'; }
-    else model='fl-verbranding';
+    model=modelForDocument(d.document);
     map=FL_MAPS[model];
   }
   if(state.region==='brussels') model='br-solid';
+  // Unknown models must fail closed, never silently use another region's form.
+  const asset=modelAsset(model);
+  if(!asset) throw new PdfStageError('template',`Unknown output model: ${model}`);
+  const src=asset.src;
 
   let data=d;
   if(state.region==='wallonia') data=walloniaComputed(d);
@@ -384,7 +441,7 @@ export async function buildAttestation(state,attachments){
     data={...d}; delete data.nextDueDate;
     if(isValidDate(d.controlDate)){
       try{
-        const due=flandersRegion.rules.nextDue(d.controlDate,d);
+        const due=nextDueForModel(model,d.controlDate,d);
         data.nextDueDate=fmtDate(due.date);
       }catch(e){ /* leave the printed line blank on invalid input */ }
     }
@@ -400,10 +457,19 @@ export async function buildAttestation(state,attachments){
   if(state.region==='wallonia'){
     // The blank official model supplies pages 5–9; verify its coordinates are
     // still the ones this generator was calibrated against.
+    // Load and verify the official reference ONCE, then hand the verified bytes
+    // to the generator — a second unverified fetch would defeat the pin.
+    let referenceBytes=null;
     try{
-      const r=await fetch('assets/wa-attestation-blank.pdf');
-      if(r.ok) await verifyTemplate('wa-attestation-blank.pdf',await r.arrayBuffer(),audit);
-    }catch(e){ /* the generator warns when reference pages cannot be loaded */ }
+      const r=await fetch(MODEL_ASSETS.wallonia.reference);
+      if(r.ok){
+        referenceBytes=await r.arrayBuffer();
+        await verifyTemplate(MODEL_ASSETS.wallonia.referenceHash,referenceBytes,audit);
+      }
+    }catch(e){
+      if(e instanceof PdfStageError) throw e;
+      audit.warnings.push('Modèle officiel (pages 5–9) indisponible — attestation incomplète');
+    }
     // Generate the full A4 Wallonia attestation from the declarative template:
     // real logo images, checkbox grid, tables and every section — no overlay.
     const logoBytes=[];
@@ -413,20 +479,48 @@ export async function buildAttestation(state,attachments){
         if(r.ok) logoBytes.push({name,bytes:new Uint8Array(await r.arrayBuffer())});
       }catch(e){ /* logo optional */ }
     }
-    doc=await generateWallonia(data,await loadFontBytes(),logoBytes,audit);
+    doc=await generateWallonia(data,await loadFontBytes(),logoBytes,audit,referenceBytes);
   }else{
     let res;
     try{ res=await fetch(src); }catch(e){ throw new PdfStageError('template','Official model could not be fetched'); }
     if(!res.ok) throw new PdfStageError('template','Official model could not be fetched');
     const bytes=await res.arrayBuffer();
     audit.template={model,src};
-    await verifyTemplate(src.replace('assets/',''),bytes,audit);
-    doc=await overlay(bytes,map,data,model,audit);
+    await verifyTemplate(asset.hash,bytes,audit);
+    // The five measurement anchors on page 3 belong to the "< 1 MW" form. A
+    // ≥1000 kW job must not fill that inapplicable page — only the separate
+    // ≥1 MW annex (added below) receives those readings.
+    let baseMap=map;
+    if(model==='br-solid' && d.annex1mw===true){
+      const inApplicable=new Set(['o2','co2','co','flueTemp','draughtPa']);
+      baseMap=Object.fromEntries(Object.entries(map).filter(([key])=>!inApplicable.has(key)));
+    }
+    doc=await overlay(bytes,baseMap,data,model,audit);
   }
 
-  // The official solid-fuel model already contains the combustion annex as
-  // page 4 (landscape). Appending the standalone br-1mw-annex.pdf duplicated
-  // it; the measurement values are written into the existing page instead.
+  // Page 4 of the official solid-fuel model is headed "< 1 MW". Installations
+  // at or above 1000 kW need the separate ≥1 MW annex, which has multi-load
+  // columns; appending the standalone PDF here is required by the declaration
+  // (the two forms are not interchangeable).
+  if(model==='br-solid' && d.annex1mw===true){
+    let annexRes;
+    try{ annexRes=await fetch(MODEL_ASSETS['br-1mw'].src); }
+    catch(e){ throw new PdfStageError('template','The ≥1 MW annex could not be fetched'); }
+    if(!annexRes.ok) throw new PdfStageError('template','The ≥1 MW annex could not be fetched');
+    const annexBytes=await annexRes.arrayBuffer();
+    audit.template={...audit.template, annex:MODEL_ASSETS['br-1mw'].src};
+    await verifyTemplate(MODEL_ASSETS['br-1mw'].hash,annexBytes,audit);
+    // Overlay into a private audit so the printed keys identify the annex page.
+    const annexAudit=emptyAudit();
+    const annexDoc=await overlay(annexBytes,BR_1MW_ANNEX,data,'br-1mw',annexAudit);
+    for(const key of annexAudit.printed) audit.printed.push(`annex.${key}`);
+    audit.warnings.push(...annexAudit.warnings);
+    audit.omitted.push(...annexAudit.omitted);
+    const annexPages=await doc.copyPages(annexDoc,annexDoc.getPageIndices());
+    annexPages.forEach(page=>doc.addPage(page));
+    audit.annex={src:MODEL_ASSETS['br-1mw'].src,pages:annexPages.length};
+  }
+
   await embedSignature(doc,d.signature,model,audit);
   const primary=doc.getPages()[0];
   doc=await appendFiles(doc,attachments,audit,primary&&{w:primary.getWidth(),h:primary.getHeight()});
