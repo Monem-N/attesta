@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectedOption,valueFor,fmtDots,buildWalloniaHtml,renderWalloniaPrintHtml} from '../print-wallonia.js';
+import {selectedOption,valueFor,fmtDots,buildWalloniaHtml,renderWalloniaPrintHtml,openWalloniaPrint} from '../print-wallonia.js';
 
 // Minimal DOM shim for the print renderer's tick loop (the e2e harnesses use a
 // real browser; this test only needs data-tick resolution).
@@ -63,6 +63,17 @@ test('a non-exempt orifices answer also ticks the printed NON box',()=>{
   assert.ok(out.includes('data-tick="orifices:conforme" class="on">✓'),out);
   assert.ok(out.includes('data-tick="orifices:oui"></i>'),out);
   assert.equal(parsedDocs.length>0,true);
+});
+
+test('Wallonia print warns when the official reference model is unavailable',async()=>{
+  const previous=globalThis.fetch;
+  globalThis.fetch=async url=>String(url).includes('wa-attestation-blank.pdf')
+    ? {ok:false}
+    : {ok:true,text:async()=>'<html><body></body></html>'};
+  try{
+    const html=await openWalloniaPrint({region:'wallonia',lang:'fr',data:{}});
+    assert.ok(html.includes('modèle officiel de référence indisponible'),html);
+  }finally{ globalThis.fetch=previous; }
 });
 
 test('date formatting accepts both ISO and slash',()=>{

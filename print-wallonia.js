@@ -123,6 +123,18 @@ export async function openWalloniaPrint(state){
   try{ res=await fetch('wallonia.html'); }
   catch(e){ throw new Error('print-template-unavailable'); }
   if(!res.ok) throw new Error('print-template-unavailable');
-  return renderWalloniaPrintHtml(state,await res.text(),
+  const html=renderWalloniaPrintHtml(state,await res.text(),
     signatureFor(state.data.signature,{width:600,height:100,lineScale:2.6}));
+  // The shipped Wallonia flow is this HTML view, not buildAttestation(), so the
+  // generator's audit warning would never reach the technician. Check the
+  // reference model here and surface the same missing-pages warning in the print.
+  let referenceOk=false;
+  try{ const r=await fetch('assets/wa-attestation-blank.pdf'); referenceOk=!!(r&&r.ok); }
+  catch(e){ /* reported below */ }
+  if(referenceOk) return html;
+  const warning=state.lang==='nl'
+    ? "Waarschuwing : officieel referentiemodel niet beschikbaar — pagina's 5–9 ontbreken."
+    : 'Attention : modèle officiel de référence indisponible — pages 5–9 absentes.';
+  const notice=`<p class="output-error" role="alert">${warning}</p>`;
+  return html.includes('</body>')?html.replace('</body>',`${notice}</body>`):html+notice;
 }

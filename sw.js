@@ -29,9 +29,13 @@ self.addEventListener('install',e=>{
   // the app with zero offline capability. Missing assets fall back to the
   // network (and the offline 503/index fallback) at fetch time.
   e.waitUntil(caches.open(CACHE).then(async cache=>{
+    // The cache name can be reused when someone edits sw.js without bumping it.
+    // Clear any marker from a previous install before starting, so a partial
+    // re-install can never inherit a stale "complete" state.
+    await cache.delete(COMPLETE_KEY);
     // Bound concurrency on weak links: a burst of ~40 reload fetches is itself
-    // a cause of failures, and each timeout must cover only the fetch, not the
-    // subsequent cache write of a large PDF/font.
+    // a cause of failures. The fetch has its own short timeout; the body write
+    // gets a longer, separate bound so a stalled transfer cannot hang install.
     const queue=[...ASSETS], results=[];
     const fetchOnce=async url=>{
       const controller=new AbortController();
@@ -40,7 +44,13 @@ self.addEventListener('install',e=>{
       try{ response=await fetch(url,{cache:'reload',signal:controller.signal}); }
       finally{ clearTimeout(timer); }
       if(!response.ok) return false;
-      await cache.put(url,response);
+      let putTimer;
+      try{
+        await Promise.race([
+          cache.put(url,response),
+          new Promise((_resolve,reject)=>{ putTimer=setTimeout(()=>reject(new Error('cache-write-timeout')),30000); }),
+        ]);
+      }finally{ clearTimeout(putTimer); }
       return true;
     };
     const worker=async()=>{

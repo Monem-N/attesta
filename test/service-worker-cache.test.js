@@ -54,6 +54,7 @@ function makeSwSandbox(fetchImpl){
     async addAll(){},
     async put(url,response){ stored.set(String(url),response); },
     async match(url){ return stored.get(String(url))||null; },
+    async delete(url){ stored.delete(String(url)); },
   };
   const sandbox={
     URL,
@@ -127,6 +128,22 @@ test('a partially populated install does not delete the previous cache',async()=
   const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
     ok:!String(url).includes('br-solid-fuel-model.pdf'),
   }));
+  oldCaches.add('attesta-v20');
+  let installPromise, activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.equal(stored.has('./.offline-complete'),false);
+  assert.ok(oldCaches.has('attesta-v20'));
+  assert.ok(!deleted.includes('attesta-v20'));
+});
+
+test('a stale completeness marker cannot survive a partial re-install',async()=>{
+  const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('br-solid-fuel-model.pdf'),
+  }));
+  stored.set('./.offline-complete',{ok:true});
   oldCaches.add('attesta-v20');
   let installPromise, activatePromise;
   listeners.get('install')({waitUntil:p=>{ installPromise=p; }});

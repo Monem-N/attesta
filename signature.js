@@ -284,9 +284,9 @@ export function createSignaturePad(canvas, opts = {}) {
     toData() {
       return {
         v: DATA_VERSION,
-        // Preserve a typed-only signature across save/reload, but let drawn ink
-        // win: keeping a stale typed name would re-render it on top of strokes.
-        typed: data.strokes.length ? '' : data.typed,
+        // Let meaningful drawn ink win over a typed name, but a single-point
+        // tap carries no ink and must not erase a restored typed signature.
+        typed: totalInkLength(data) >= o.minInkLength ? '' : data.typed,
         strokes: data.strokes.map((s) => ({ points: decimatePoints(s.points, o.decimateDist) })),
       };
     },
