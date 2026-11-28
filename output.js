@@ -180,22 +180,7 @@ function tick(page,box){
 async function markBoxes(doc,map,data,model){
   const boxes=await checkboxMap(model); const pages=doc.getPages();
   const ticked=new Set();
-  const explicitFor=(key,value,list)=>{
-    // Wallonia's explicit box centres are stored with the layout (WA_CHECKBOXES),
-    // not in BOX_SELECT — restore them now that the official template is used.
-    if(model==='wallonia'){
-      const extra=WA_CHECKBOXES[key];
-      if(extra){
-        const v=scalarText(value).toLowerCase().trim();
-        const centres=extra[v];
-        if(!centres) return null;
-        const found=centres.map(([cx,cy])=>list.find(b=>
-          Math.hypot((b[0]+b[2])/2-cx,(b[1]+b[3])/2-cy)<4));
-        return found.every(Boolean)?found:null;
-      }
-    }
-    return explicitBoxes(model,key,value,list);
-  };
+  const explicitFor=(key,value,list)=>explicitBoxes(model,key,value,list);
   for(const [key,anchor] of Object.entries(map)){
     const value=data[key];
     if(value===''||value==null||value===false) continue;
@@ -263,7 +248,7 @@ async function overlay(bytes, map, data, model, audit){
   }
   audit.ticked.push(...ticked);
   const isFl=model.startsWith('fl-');
-  const region=isFl?'flanders':model==='br-solid'?'brussels':'wallonia';
+  const region=isFl?'flanders':'brussels';
   const widths={}, styles={};
   for(const [key,anchor] of Object.entries(map)){
     if(key==='signature') continue; // drawn/typed separately (embedSignature)

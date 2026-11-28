@@ -17,7 +17,6 @@ globalThis.fetch=async(p)=>{
     json:async()=>JSON.parse(fs.readFileSync(abs))};
 };
 const {buildAttestation,embedSignature}=await import('../output.js');
-const {overlayWallonia}=await import('../regions/wallonia-official.js');
 
 for(const conformity of ['CONFORME','NON CONFORME']){
   test(`Brussels solid-fuel PDF prints the ${conformity.toLowerCase()} deadline`,async()=>{
@@ -68,15 +67,15 @@ test('Wallonia calibrated output tolerates malformed persisted scalars',async()=
   assert.equal(blob.type,'application/pdf');
 });
 
-test('Wallonia official overlay tolerates malformed persisted scalars',async()=>{
-  const poison={toString:null};
-  const data=Object.fromEntries(['attestNumber','clientName','fuelDetail','condensation',
-    'conformity','powerKw','measureDate','defects','recipientCapacity'].map(key=>[key,poison]));
-  const template=fs.readFileSync(new URL('../assets/wa-attestation-blank.pdf',import.meta.url));
-  const font=new Uint8Array(fs.readFileSync(new URL('../vendor/DejaVuSans.ttf',import.meta.url)));
-  const bytes=await overlayWallonia(template,data,font,{printed:[],ticked:[],warnings:[],omitted:[]});
-  const doc=await globalThis.window.PDFLib.PDFDocument.load(bytes);
-  assert.equal(doc.getPageCount(),9);
+test('shipped Brussels solid-fuel PDF is a structurally valid 4-page document',async()=>{
+  // Structural gate on the only PDF the app actually generates (output.js).
+  // The Wallonia/Flanders path is browser-rendered HTML; the former PyMuPDF
+  // gate only ever certified the now-removed dead Wallonia renderer.
+  const blob=await buildAttestation({region:'brussels',data:{fuel:'Solide',
+    controlDate:'2026-01-31',conformity:'CONFORME'}});
+  assert.equal(blob.type,'application/pdf');
+  const doc=await globalThis.window.PDFLib.PDFDocument.load(await blob.arrayBuffer());
+  assert.equal(doc.getPageCount(),4);
 });
 
 test('typed signatures support names outside the standard PDF font',async()=>{

@@ -14,7 +14,7 @@ const missing=(cfg,map)=>fields(cfg)
   .map(f=>f.key);
 
 test('Wallonia map covers every wizard field',()=>{
-  // New split street fields are rendered by wallonia-render.js, not WA_MAP.
+  // New split street fields are rendered by the print view (print-wallonia.js), not WA_MAP.
   assert.deepEqual(missing(wallonia,WA_MAP),['clientStreetName','clientStreetNumber',
     'raccordementDetail','burnerModel','plaque']);
 });
