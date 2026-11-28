@@ -41,6 +41,9 @@ let state = load();
 let validationErrors = {};
 if(state.status==='Done') state.status='Issued';
 let generating = false;
+// Text of the last export audit, kept outside the DOM so a status re-render
+// (which rebuilds the final screen) cannot silently erase it.
+let lastAuditLine = '';
 let editingProfile = false;
 let profileDraft = emptyProfile();
 const attachmentFiles = new Map();
@@ -384,7 +387,7 @@ function render(){
   renderChrome();
   if(editingProfile){ lastFocusKey=null; renderProfileEditor(); return; }
   const c=cfg();
-  if(!c){ lastFocusKey=null; renderRegionChoice(); return; }
+  if(!c){ lastFocusKey=null; lastAuditLine=''; renderRegionChoice(); return; }
   const isFinal=state.step>=c.steps.length;
   const focusKey=`${state.region}:${state.step}`;
   if(isFinal){ renderFinal(); maybeFocusHeading(focusKey); return; }
@@ -661,6 +664,12 @@ function renderProfileEditor(){
   $('profilePurge').onclick=async()=>{
     if(!window.confirm(tr().confirmPurge)) return;
     try{ await clearAttachmentBytes(null); }catch(e){ console.warn('Could not clear attachment bytes',e); }
+    // Cache Storage is a separate store: without this, a "purge all" leaves a
+    // trace of the deep-link URLs a previous technician visited on this device.
+    try{
+      const keys=await caches.keys();
+      await Promise.all(keys.filter(k=>k.startsWith('attesta-')).map(k=>caches.delete(k)));
+    }catch(e){ console.warn('Could not clear offline cache',e); }
     clearProfile();
     try{ localStorage.removeItem(KEY); for(const r of PROFILE_REGIONS) localStorage.removeItem(`${KEY}.${r}`); }catch(e){ console.warn('Could not clear drafts',e); }
     acks={}; saveAcks();
@@ -764,7 +773,7 @@ function renderFinal(){
     ${docChoice}${gate}${manualHandoff?'':`<p class="sign-note">${esc(t.signNote)}</p>`}
     <p class="output-warning"><strong>${t.statusLabel} :</strong> ${esc(statusText(state.status,t))}${typeof d.submittedAt==='string'?` · ${t.submittedAt} ${esc(d.submittedAt.slice(0,10))}`:''}<br>${t.statusBody}</p>
     ${['Prepared','Issued','Registered'].includes(state.status)?'<button type="button" class="btn back" id="markSubmitted" style="margin-top:10px;width:100%">'+esc(t.markSubmitted)+'</button>':''}
-    <p id="auditLine" class="audit-line" role="status"></p>
+    <p id="auditLine" class="audit-line" role="status">${esc(lastAuditLine)}</p>
     <button type="button" class="btn next" id="go" style="margin-top:16px;width:100%" ${gateLocked?`disabled title="${esc(t.vekaDownloadError)}"`:''}>${goLabel}</button>
     ${solidBru?`<button type="button" class="btn back" id="goPrint" style="margin-top:10px;width:100%">${c.lang==='nl'?'Print / PDF (attestatie)':'Imprimer / PDF (attestatie)'}</button>`:''}
     <button type="button" class="btn back" id="newJob" style="margin-top:10px;width:100%">${t.startAnother}</button></div>`;
@@ -832,10 +841,11 @@ function renderFinal(){
         if(blob.audit) audits.push(blob.audit);
         download(blob,`attesta-${c.id}.pdf`);
       }
-      if(audits.length&&$('auditLine')){
+      if(audits.length){
         const printed=audits.reduce((n,a)=>n+a.printed.length,0);
         const warnings=audits.reduce((n,a)=>n+a.warnings.length,0);
-        $('auditLine').textContent=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`;
+        lastAuditLine=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`;
+        if($('auditLine')) $('auditLine').textContent=lastAuditLine;
       }
       setStatus(statusOnIssue(c.id));
     }catch(e){
@@ -957,6 +967,7 @@ window.addEventListener('popstate',()=>{
       profileApplied:changingRegion?prefill.applied:(state.profileApplied===true)};
     profileApplied=state.profileApplied;
     validationErrors={};
+    lastAuditLine='';
     if(changingRegion) resetAttachmentFiles();
     lastFocusKey=null;
     save(); render();

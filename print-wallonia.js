@@ -108,7 +108,10 @@ export function renderWalloniaPrintHtml(state,templateHtml,signature){
   doc.querySelectorAll('[data-tick]').forEach(el=>{
     const [field,option]=el.dataset.tick.split(':');
     if(!(field in winners)) winners[field]=selectedOption(field,data[field]);
-    const checked=winners[field]===option;
+    // A non-exempt sub-answer ("Présent …" / "Absent …") also answers the
+    // direct printed OUI/NON question with NON; RULES has no literal 'non'.
+    const checked=winners[field]===option ||
+      (field==='orifices' && option==='non' && ['conforme','non conforme','absent'].includes(winners.orifices));
     el.classList.toggle('on',checked);
     el.textContent=checked?'✓':'';
   });

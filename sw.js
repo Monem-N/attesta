@@ -46,12 +46,23 @@ self.addEventListener('activate',e=>{
     .then(ks=>Promise.all(ks.filter(k=>k.startsWith('attesta-')&&k!==CACHE).map(k=>caches.delete(k))))
     .then(()=>self.clients.claim()));
 });
+const RUNTIME_EXT=/\.(?:js|css|json|png|jpe?g|pdf|ttf|webmanifest|html)$/i;
 self.addEventListener('fetch',e=>{
   if(e.request.method!=='GET') return;
-  if(new URL(e.request.url).origin!==self.location.origin) return;
+  const url=new URL(e.request.url);
+  if(url.origin!==self.location.origin) return;
   const isNavigation=e.request.mode==='navigate';
+  // Only immutable static assets are cached at runtime. Navigations and query
+  // strings carry per-user state (region/step deep links): caching them pins a
+  // stale shell forever and leaves a navigation trace in Cache Storage that a
+  // "purge all local data" would otherwise miss.
+  const cacheable=!isNavigation && !url.search && RUNTIME_EXT.test(url.pathname);
   e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{
     if(!res.ok) return isNavigation?caches.match('./index.html'):res;
-    const copy=res.clone(); caches.open(CACHE).then(c=>c.put(e.request,copy)); return res;
+    if(cacheable){
+      const copy=res.clone();
+      caches.open(CACHE).then(c=>c.put(e.request,copy)).catch(()=>{ /* quota: non-fatal */ });
+    }
+    return res;
   }).catch(()=>isNavigation?caches.match('./index.html'):new Response('Attesta asset unavailable',{status:503,statusText:'Offline asset unavailable'}))));
 });

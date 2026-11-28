@@ -184,7 +184,9 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   P.T('En cas de non-conformité -> Causes de non-conformité et actions à entreprendre :',60,601,8.5,INK,480); P.T(d.defects||'',60,614,8.5,INK,470);
   P.T('Orifices de mesure (générateurs combustibles liquides et gazeux)',60,630,9,RED,480);
   P.T('Le générateur est-il dispensé de l’obligation d’être équipé d’orifices de mesure(8) ?',60,650,8.5,INK,400);
-  P.box(400,651,false); P.T('OUI',412,652,8.5,INK); P.box(451,651,has(d.orifices,/dispens/i)); P.T('NON',463,652,8.5,INK);
+  const orificesAnswered=!!scalarText(d.orifices), orificesExempt=has(d.orifices,/dispens/i);
+  P.box(400,651,orificesExempt); P.T('OUI',412,652,8.5,INK);
+  P.box(451,651,orificesAnswered&&!orificesExempt); P.T('NON',463,652,8.5,INK);
   P.box(66,674,has(d.orifices,/pr[eé]sent et conforme/i)); P.T('Présent et conforme',78,675,8.5,INK);
   P.box(66,685,has(d.orifices,/pr[eé]sent et non conforme/i)); P.T('Présent et non conforme',78,686,8.5,INK);
   P.box(66,695,has(d.orifices,/absent/i)); P.T('Absent et techniquement non réalisable',78,696,8.5,INK);
