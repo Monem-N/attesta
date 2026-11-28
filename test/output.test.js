@@ -13,7 +13,8 @@ fs.copyFileSync(new URL('../vendor/fontkit.umd.min.js',import.meta.url),fkPath);
 globalThis.window={PDFLib:require(libPath),fontkit:require(fkPath)};
 globalThis.fetch=async(p)=>{
   const abs=new URL('../'+p,import.meta.url);
-  return {ok:fs.existsSync(abs),arrayBuffer:async()=>fs.readFileSync(abs)};
+  return {ok:fs.existsSync(abs),arrayBuffer:async()=>fs.readFileSync(abs),
+    json:async()=>JSON.parse(fs.readFileSync(abs))};
 };
 const {buildAttestation,embedSignature}=await import('../output.js');
 const {overlayWallonia}=await import('../regions/wallonia-official.js');
@@ -25,6 +26,19 @@ for(const conformity of ['CONFORME','NON CONFORME']){
     assert.equal(blob.type,'application/pdf');
     assert.ok(blob.audit.printed.includes('nextDueDate'));
     assert.ok(!blob.audit.warnings.some(w=>w.startsWith('nextDueDate:')));
+  });
+}
+
+for(const conformity of ['CONFORME','NON CONFORME']){
+  test(`Brussels solid-fuel underlines the ${conformity.toLowerCase()} declaration without ticking stopProtocol`,async()=>{
+    const blob=await buildAttestation({region:'brussels',data:{fuel:'Solide',
+      controlDate:'2026-01-31',conformity,stopProtocol:'OUI'}});
+    assert.equal(blob.type,'application/pdf');
+    // The declaration word is underlined via br-option-marks.json …
+    assert.ok(blob.audit.ticked.includes('conformity'));
+    // … and the coarse legacy heuristic no longer ticks the stopProtocol OUI/NON
+    // pair that sits next to the conformity anchor (the prior legal defect).
+    assert.ok(!blob.audit.ticked.includes('stopProtocol'));
   });
 }
 

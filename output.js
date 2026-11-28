@@ -207,8 +207,11 @@ async function markBoxes(doc,map,data,model){
     }
     // Every Flanders checkbox we fill has an explicit selection above. Without
     // one, the nearest-pair heuristic can tick an unrelated printed box, so
-    // leave the value to be written as text instead.
-    if(model.startsWith('fl-')) continue;
+    // leave the value to be written as text instead. Brussels solid-fuel is the
+    // same: its declaration/requirement marks come from br-option-marks.json,
+    // and the legacy anchors are too coarse (the conformity anchor sits next to
+    // the stopProtocol OUI/NON pair and would tick the wrong legal answer).
+    if(model.startsWith('fl-')||model==='br-solid') continue;
     const idx=binaryIndex(value); if(idx===null) continue;
     // Prefer a same-row pair; fall back to two nearest boxes.
     const groups=[];
