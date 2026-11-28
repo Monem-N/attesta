@@ -61,7 +61,7 @@ function restoreAttachmentBytes(region){
       if(files&&files.length) attachmentFiles.set(key,files.map(f=>f.blob||f));
     }
     render();
-  }).catch(e=>{ console.warn('Could not restore attachment bytes',e); });
+  }).catch(e=>{ console.warn('Could not restore attachment bytes',e); showAttachError(tr().attachStorageError); });
 }
 
 function load(){
@@ -122,6 +122,14 @@ function save(){
 function flashSaveStatus(message){
   const el=$('saveStatus');
   if(el){ el.textContent=message; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),1600); }
+}
+function showAttachError(message){
+  let el=$('attachError');
+  if(!el && $('form')){
+    el=document.createElement('p'); el.id='attachError'; el.className='output-error';
+    el.setAttribute('role','alert'); $('form').prepend(el);
+  }
+  if(el) el.textContent=message;
 }
 // Persist a status transition and re-render so the status line and the
 // "Mark as submitted" control reflect it immediately (not on the next edit).
@@ -432,7 +440,9 @@ function render(){
         attachmentLoadVersion++;
         attachmentFiles.set(k,[...el.files]);
         state.data[k]=[...el.files].map(f=>f.name);
-        saveAttachmentBytes(selectedAttachments(),state.region).catch(e=>console.warn('Could not persist attachment bytes',e));
+        saveAttachmentBytes(selectedAttachments(),state.region).catch(e=>{
+          console.warn('Could not persist attachment bytes',e); showAttachError(tr().attachStorageError);
+        });
       }else if(el.type==='checkbox'){
         state.data[k]=el.checked;
       }else if(el.dataset.sub){

@@ -339,5 +339,5 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   }
   if(audit){ audit.template={model:'wallonia-calibrated',src:'declarative-absolute'}; audit.pages=total;
     audit.printed.push('page-numbers',fmtDots(d.controlDate)); }
-  return doc.save();
+  return doc;
 }

@@ -78,6 +78,33 @@ test('shipped Brussels solid-fuel PDF is a structurally valid 4-page document',a
   assert.equal(doc.getPageCount(),4);
 });
 
+test('Brussels declaration words are pinned in the option map',async()=>{
+  const r=await fetch('assets/br-option-marks.json');
+  assert.equal(r.ok,true);
+  const marks=await r.json();
+  assert.deepEqual(Object.keys(marks.conformity).sort(),['CONFORME','NON CONFORME']);
+  // The neighbouring stopProtocol pair must never be used as a declaration tick.
+  assert.equal(marks.stopProtocol,undefined);
+});
+
+test('coordinate-bearing assets are hash-pinned',()=>{
+  const hashes=JSON.parse(fs.readFileSync(new URL('../assets/template-hashes.json',import.meta.url),'utf8'));
+  for(const name of ['checkbox-rects.json','br-option-marks.json','wa-attestation-blank.pdf'])
+    assert.ok(hashes[name],`${name} has no pinned hash`);
+});
+
+test('export rejects an unbounded number of attachments',async()=>{
+  const files=Array.from({length:21},(_,i)=>({
+    name:`ticket-${i}.png`, type:'image/png', size:1,
+    arrayBuffer:async()=>new Uint8Array([1]).buffer,
+  }));
+  await assert.rejects(
+    buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}},
+      new Map([['tickets',files]])),
+    e=>e.stage==='attachment'
+  );
+});
+
 test('typed signatures support names outside the standard PDF font',async()=>{
   const doc=await globalThis.window.PDFLib.PDFDocument.create();
   for(let i=0;i<4;i++) doc.addPage([595,842]);

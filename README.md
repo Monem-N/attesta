@@ -41,7 +41,7 @@ Real-browser end-to-end harnesses (`e2e-*.html`) are not wired into `npm test`.
 
 ## Updating offline assets
 
-`sw.js` pins every precached file under `const CACHE='attesta-v20'`. Increment
+`sw.js` pins every precached file under `const CACHE='attesta-v21'`. Increment
 that version whenever any precached asset changes (a module, template, PDF,
 icon, or style sheet); otherwise installed clients keep serving the old cached
 copy and no update prompt appears. The worker deliberately does not call

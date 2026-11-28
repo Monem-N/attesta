@@ -1,4 +1,4 @@
-const CACHE='attesta-v20';
+const CACHE='attesta-v21';
 const ASSETS=[
   './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
   './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
@@ -8,6 +8,8 @@ const ASSETS=[
   './regions/checkbox-vocab.js','./regions/diag-helper.js','./regions/legacy-maps.js','./regions/wa-template.js',
   './wallonia.html','./flanders.html','./brussels.html',
   './vendor/pdf-lib.min.js','./vendor/fontkit.umd.min.js','./vendor/DejaVuSans.ttf',
+  // wa-attestation-blank.pdf supplies official pages 5–9 of the Wallonia model.
+  './assets/wa-attestation-blank.pdf',
   './assets/wa-attestation-bg.pdf','./assets/fl-model-verbrandingsattest.pdf',
   './assets/fl-model-keuringsrapport.pdf','./assets/fl-model-reinigingsattest.pdf',
   './assets/br-solid-fuel-model.pdf','./assets/br-1mw-annex.pdf','./assets/checkbox-rects.json','./assets/br-option-marks.json','./attachments.js','./signature.js','./status.js',

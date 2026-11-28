@@ -45,8 +45,11 @@ export async function saveAttachmentBytes(map,scope=DEFAULT_SCOPE){
     const prefix=scopePrefix(scope);
     const keys=store.getAllKeys();
     keys.onsuccess=()=>{
+      // Keep keys that are still present: re-selecting one ticket must not
+      // delete and rewrite every other already-stored ticket on each change.
+      const wanted=new Set([...map].filter(([,files])=>files&&files.length).map(([key])=>storageKey(scope,key)));
       for(const key of keys.result){
-        if(typeof key==='string' && key.startsWith(prefix)) store.delete(key);
+        if(typeof key==='string' && key.startsWith(prefix) && !wanted.has(key)) store.delete(key);
       }
       for(const [key,files] of map){
         if(files&&files.length) store.put(files.map(f=>({name:f.name,type:f.type,size:f.size,blob:f})),storageKey(scope,key));

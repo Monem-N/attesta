@@ -46,8 +46,8 @@ test('official print logos are available offline',()=>{
   assert.deepEqual(needed.filter(asset=>!assets.has(asset)),[]);
 });
 
-function makeSwSandbox(){
-  const listeners=new Map(), fetched=[], stored=new Map();
+function makeSwSandbox(fetchImpl){
+  const listeners=new Map(), fetched=[], stored=new Map(), cached=new Map();
   let skipped=false;
   const cache={ async addAll(){}, async put(url,response){ stored.set(url,response); } };
   const sandbox={
@@ -55,15 +55,20 @@ function makeSwSandbox(){
     AbortController,
     setTimeout,
     clearTimeout,
-    caches:{open:async()=>cache},
-    fetch:async(url,options)=>{ fetched.push({url,options}); return {ok:true}; },
+    Response,
+    caches:{
+      open:async()=>cache,
+      match:async request=>cached.get(String(request))||null,
+    },
+    fetch:fetchImpl||(async(url,options)=>{ fetched.push({url,options}); return {ok:true}; }),
     self:{
       addEventListener:(type,handler)=>listeners.set(type,handler),
-      skipWaiting:async()=>{ skipped=true; }
+      skipWaiting:async()=>{ skipped=true; },
+      location:{origin:'https://example.test'},
     }
   };
   vm.runInNewContext(serviceWorker,sandbox);
-  return {listeners,fetched,stored,isSkipped:()=>skipped};
+  return {listeners,fetched,stored,cached,isSkipped:()=>skipped};
 }
 
 test('service-worker install refreshes every precache entry from the network without skipWaiting',async()=>{
@@ -90,4 +95,49 @@ test('service-worker ignores unrelated messages',async()=>{
   listeners.get('message')({data:{type:'OTHER'}});
   listeners.get('message')({});
   assert.equal(isSkipped(),false);
+});
+
+test('offline navigation falls back to the cached app shell',async()=>{
+  const shell={ok:true,body:'shell'};
+  const {listeners,cached}=makeSwSandbox(async()=>{ throw new Error('offline'); });
+  cached.set('./index.html',shell);
+  let result;
+  listeners.get('fetch')({
+    request:{method:'GET',mode:'navigate',url:'https://example.test/?region=wallonia&step=2'},
+    respondWith:p=>{ result=p; },
+  });
+  assert.equal(await result,shell);
+});
+
+test('runtime cache ignores query-string deep links',async()=>{
+  const {listeners,stored}=makeSwSandbox(async()=>({ok:true,clone:()=>({})}));
+  let result;
+  listeners.get('fetch')({
+    request:{method:'GET',mode:'cors',url:'https://example.test/?region=flanders&step=1'},
+    respondWith:p=>{ result=p; },
+  });
+  await result;
+  assert.equal(stored.size,0);
+});
+
+test('runtime cache stores ordinary static assets',async()=>{
+  const {listeners,stored}=makeSwSandbox(async()=>({ok:true,clone:()=>({})}));
+  let result;
+  listeners.get('fetch')({
+    request:{method:'GET',mode:'cors',url:'https://example.test/assets/logo.png'},
+    respondWith:p=>{ result=p; },
+  });
+  await result;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(stored.size,1);
+});
+
+test('cross-origin requests are left to the browser',()=>{
+  const {listeners}=makeSwSandbox();
+  let called=false;
+  listeners.get('fetch')({
+    request:{method:'GET',url:'https://other.test/app.js'},
+    respondWith:()=>{ called=true; },
+  });
+  assert.equal(called,false);
 });

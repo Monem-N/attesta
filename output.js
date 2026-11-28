@@ -144,18 +144,30 @@ function draw(page,key,text,x,yTop,size,font,audit,maxLines,widths={},styles={})
 }
 
 let BOXES=null;
-async function checkboxMap(model){
+async function checkboxMap(model,audit){
   if(!BOXES){
-    try{ const r=await fetch('assets/checkbox-rects.json'); BOXES=r.ok?await r.json():{}; }
-    catch(e){ BOXES={}; }
+    try{
+      const r=await fetch('assets/checkbox-rects.json');
+      if(r.ok){
+        const bytes=await r.arrayBuffer();
+        await verifyTemplate('checkbox-rects.json',bytes,audit);
+        BOXES=JSON.parse(new TextDecoder().decode(bytes));
+      }else BOXES={};
+    }catch(e){ BOXES={}; }
   }
   return BOXES[model]||{};
 }
 let BR_OPTIONS=null;
-async function brOptionMap(){
+async function brOptionMap(audit){
   if(!BR_OPTIONS){
-    try{ const r=await fetch('assets/br-option-marks.json'); BR_OPTIONS=r.ok?await r.json():{}; }
-    catch(e){ BR_OPTIONS={}; }
+    try{
+      const r=await fetch('assets/br-option-marks.json');
+      if(r.ok){
+        const bytes=await r.arrayBuffer();
+        await verifyTemplate('br-option-marks.json',bytes,audit);
+        BR_OPTIONS=JSON.parse(new TextDecoder().decode(bytes));
+      }else BR_OPTIONS={};
+    }catch(e){ BR_OPTIONS={}; }
   }
   return BR_OPTIONS;
 }
@@ -177,8 +189,8 @@ function tick(page,box){
 }
 // Tick printed boxes. Explicit per-model selections (Flanders 3/4-way fields)
 // take precedence; otherwise find the nearest same-row OUI/NON pair.
-async function markBoxes(doc,map,data,model){
-  const boxes=await checkboxMap(model); const pages=doc.getPages();
+async function markBoxes(doc,map,data,model,audit){
+  const boxes=await checkboxMap(model,audit); const pages=doc.getPages();
   const ticked=new Set();
   const explicitFor=(key,value,list)=>explicitBoxes(model,key,value,list);
   for(const [key,anchor] of Object.entries(map)){
@@ -235,10 +247,10 @@ async function overlay(bytes, map, data, model, audit){
   const fontBytes=await loadFontBytes();
   const font=await doc.embedFont(fontBytes,{subset:true});
   const pages=doc.getPages();
-  const ticked=await markBoxes(doc,map,data,model);
+  const ticked=await markBoxes(doc,map,data,model,audit);
   // Brussels enums have no drawn boxes; mark the selected printed word instead.
   if(model==='br-solid'){
-    const opts=await brOptionMap();
+    const opts=await brOptionMap(audit);
     for(const [key,value] of Object.entries(data)){
       const box=opts[key]?.[scalarText(value)];
       if(!box||!pages[Number(box[0])]) continue;
@@ -268,11 +280,17 @@ async function overlay(bytes, map, data, model, audit){
     const text=!isFl&&EXTRA_LABEL[key]?`${EXTRA_LABEL[key]} : ${value}`:value;
     draw(page,key,text,x,y,9,font,audit,/^(defects|remarks|causes|recommendations)/i.test(key)?4:3,widths,styles);
   }
-  return doc.save();
+  // Return the live document so the caller can add signatures/attachments and
+  // serialize exactly once instead of save → reload → save per export.
+  return doc;
 }
 
 async function appendFiles(doc, attachments, audit, pageSize){
   const appended=[], skipped=[];
+  // A phone can be killed by a single export holding dozens of decoded photos
+  // and copied PDF pages. Bound the work with a clear, local error instead.
+  const MAX_ATTACHMENTS=20, MAX_ATTACHMENT_BYTES=25*1024*1024;
+  let count=0, totalBytes=0;
   // Explicit geometry from the main document, so a landscape annex or a
   // 9-page model never imposes its first/last page size on ticket images.
   const geometry=pageSize||(()=>{ const p=doc.getPages()[0]; return p&&{w:p.getWidth(),h:p.getHeight()}; })()
@@ -280,12 +298,15 @@ async function appendFiles(doc, attachments, audit, pageSize){
   for(const [key,files] of attachments?.entries?.()||[]){
     if(!files) continue;
     for(const file of files){
+      if(++count>MAX_ATTACHMENTS) throw new PdfStageError('attachment',`Trop de pièces jointes (maximum ${MAX_ATTACHMENTS}).`);
       const name=file.name||'attachment';
       const isPdf=/\.pdf$/i.test(name)||file.type==='application/pdf';
       const isImage=/\.(png|jpe?g)$/i.test(name)||['image/png','image/jpeg','image/jpg'].includes(file.type);
       if(!isPdf&&!isImage){ skipped.push({field:key,name,reason:'unsupported type'}); continue; }
       try{
         const bytes=await file.arrayBuffer();
+        totalBytes+=bytes.byteLength;
+        if(totalBytes>MAX_ATTACHMENT_BYTES) throw new PdfStageError('attachment','Pièces jointes trop volumineuses pour cet appareil.');
         if(isPdf){
           const attached=await PDFDocument.load(bytes);
           const pages=await doc.copyPages(attached,attached.getPageIndices());
@@ -301,7 +322,10 @@ async function appendFiles(doc, attachments, audit, pageSize){
           page.drawImage(image,{x:30,y:51,width:image.width*scale,height:image.height*scale});
           appended.push({field:key,name,pages:1,geometry:[`${Math.round(w)}x${Math.round(h)}`]});
         }
-      }catch(e){ skipped.push({field:key,name,reason:'unreadable or encrypted file'}); }
+      }catch(e){
+        if(e instanceof PdfStageError) throw e;
+        skipped.push({field:key,name,reason:'unreadable or encrypted file'});
+      }
     }
   }
   if(audit){
@@ -367,8 +391,14 @@ export async function buildAttestation(state,attachments){
     else delete data.nextDueDate;
   }
 
-  let out, doc;
+  let doc;
   if(state.region==='wallonia'){
+    // The blank official model supplies pages 5–9; verify its coordinates are
+    // still the ones this generator was calibrated against.
+    try{
+      const r=await fetch('assets/wa-attestation-blank.pdf');
+      if(r.ok) await verifyTemplate('wa-attestation-blank.pdf',await r.arrayBuffer(),audit);
+    }catch(e){ /* the generator warns when reference pages cannot be loaded */ }
     // Generate the full A4 Wallonia attestation from the declarative template:
     // real logo images, checkbox grid, tables and every section — no overlay.
     const logoBytes=[];
@@ -378,8 +408,7 @@ export async function buildAttestation(state,attachments){
         if(r.ok) logoBytes.push({name,bytes:new Uint8Array(await r.arrayBuffer())});
       }catch(e){ /* logo optional */ }
     }
-    out=await generateWallonia(data,await loadFontBytes(),logoBytes,audit);
-    doc=await PDFDocument.load(out);
+    doc=await generateWallonia(data,await loadFontBytes(),logoBytes,audit);
   }else{
     let res;
     try{ res=await fetch(src); }catch(e){ throw new PdfStageError('template','Official model could not be fetched'); }
@@ -387,8 +416,7 @@ export async function buildAttestation(state,attachments){
     const bytes=await res.arrayBuffer();
     audit.template={model,src};
     await verifyTemplate(src.replace('assets/',''),bytes,audit);
-    out=await overlay(bytes,map,data,model,audit);
-    doc=await PDFDocument.load(out);
+    doc=await overlay(bytes,map,data,model,audit);
   }
 
   // The official solid-fuel model already contains the combustion annex as
@@ -402,7 +430,7 @@ export async function buildAttestation(state,attachments){
   doc.setSubject('Attestation prepared with Attesta — verify against the official model before use');
   doc.setKeywords([`attesta-template:${model}`,`attesta-audit:${audit.printed.length}`]);
   doc.setCreationDate(new Date());
-  out=await doc.save();
+  const out=await doc.save();
   const blob=new Blob([out],{type:'application/pdf'});
   blob.audit=audit;
   return blob;

@@ -9,4 +9,4 @@
 - Fixed the Wallonia orifices declaration in both the print view and the declarative generator; raised phone touch targets and form font sizes.
 - Documented the test prerequisites, the offline cache bump rule, and HTTPS/subpath deployment; centralized recognition patterns and fixed diagnostic, validation, Flanders LPG, and draft-resume edge cases.
 
-Offline cache version: `attesta-v20` (bump `sw.js` whenever a precached asset changes).
+Offline cache version: `attesta-v21` (bump `sw.js` whenever a precached asset changes).

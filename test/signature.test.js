@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   DATA_VERSION, emptyData, normalizeData, decimatePoints, containFit,
   strokeLength, totalInkLength, isSignatureEmpty, undoStroke,
-  applySignatureToDocument,
+  applySignatureToDocument, createSignaturePad,
 } from '../signature.js';
 import {validateField} from '../input-validation.js';
 
@@ -16,6 +16,22 @@ test('round-trip JSON : toData → stockage → fromData (via normalizeData)', (
   const data = { v: DATA_VERSION, typed: '', strokes: [line(20), { points: [[0.2, 0.2, 1], [0.8, 0.8, 0.1]] }] };
   const restored = normalizeData(JSON.parse(JSON.stringify(data)));
   assert.deepEqual(restored, data);
+});
+
+test('pad round-trip : toData preserves a typed-only signature', () => {
+  globalThis.window = {devicePixelRatio:1, addEventListener(){}, removeEventListener(){}};
+  const canvas={
+    clientWidth:300, clientHeight:150, width:0, height:0, style:{},
+    getContext:()=>new Proxy({}, {get:(_t,k)=>k==='canvas'?canvas:()=>{}}),
+    addEventListener(){}, removeEventListener(){},
+    getBoundingClientRect:()=>({left:0,top:0,width:300,height:150}),
+  };
+  const pad=createSignaturePad(canvas);
+  pad.fromData({v:DATA_VERSION,typed:'Jean Dupont',strokes:[]});
+  const saved=pad.toData();
+  assert.equal(saved.typed,'Jean Dupont');
+  assert.deepEqual(normalizeData(JSON.parse(JSON.stringify(saved))).typed,'Jean Dupont');
+  pad.destroy?.();
 });
 
 test('round-trip typed : le nom tapé survit à la normalisation', () => {

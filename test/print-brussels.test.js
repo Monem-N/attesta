@@ -1,9 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {buildBrusselsHtml,selectedOption,valueFor} from '../print-brussels.js';
+import {buildBrusselsHtml,selectedOption,valueFor,renderBrusselsPrintHtml} from '../print-brussels.js';
+
+// Minimal DOM shim for the print renderer's tick loop.
+const parsedDocs=[];
+globalThis.DOMParser=class{
+  parseFromString(html){
+    const ticks=[...html.matchAll(/data-tick="([^"]+)"/g)].map(m=>({
+      dataset:{tick:m[1]},textContent:'',classList:{toggle(c,on){ this.on=on; }},setAttribute(){},
+    }));
+    const doc={ticks,documentElement:{outerHTML:html},querySelectorAll(sel){ return sel==='[data-tick]'?ticks:[]; }};
+    parsedDocs.push(doc);
+    return doc;
+  }
+};
 import {nextControlDate} from '../regions/brussels.js';
 import {LEGACY_MAPS} from '../regions/legacy-maps.js';
+
+test('Brussels print normalises case when matching data-tick options',()=>{
+  const template='<html><body><i data-tick="conformity:CONFORME"></i><i data-tick="conformity:non conforme"></i></body></html>';
+  renderBrusselsPrintHtml({region:'brussels',data:{fuel:'Solide',conformity:'CONFORME'}},template);
+  const ticks=Object.fromEntries(parsedDocs.at(-1).ticks.map(el=>[el.dataset.tick,el.textContent]));
+  assert.equal(ticks['conformity:CONFORME'],'✓');
+  assert.equal(ticks['conformity:non conforme'],'');
+});
 
 test('Brussels nonconformity uses the five-month remedy deadline',()=>{
   const state={data:{controlDate:'2026-01-31',conformity:'NON CONFORME'}};
