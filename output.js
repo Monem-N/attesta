@@ -304,9 +304,14 @@ async function appendFiles(doc, attachments, audit, pageSize){
       const isImage=/\.(png|jpe?g)$/i.test(name)||['image/png','image/jpeg','image/jpg'].includes(file.type);
       if(!isPdf&&!isImage){ skipped.push({field:key,name,reason:'unsupported type'}); continue; }
       try{
+        // Check the declared size BEFORE materialising the bytes: a single
+        // huge photo must not be decoded just to be rejected.
+        if(totalBytes+(Number(file.size)||0)>MAX_ATTACHMENT_BYTES)
+          throw new PdfStageError('attachment','Pièces jointes trop volumineuses pour cet appareil.');
         const bytes=await file.arrayBuffer();
         totalBytes+=bytes.byteLength;
-        if(totalBytes>MAX_ATTACHMENT_BYTES) throw new PdfStageError('attachment','Pièces jointes trop volumineuses pour cet appareil.');
+        if(totalBytes>MAX_ATTACHMENT_BYTES)
+          throw new PdfStageError('attachment','Pièces jointes trop volumineuses pour cet appareil.');
         if(isPdf){
           const attached=await PDFDocument.load(bytes);
           const pages=await doc.copyPages(attached,attached.getPageIndices());

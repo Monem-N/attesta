@@ -64,8 +64,8 @@ Status legend: **DONE** (verified), **WIP** (being worked on), **TODO** (not sta
 
 | ID | Task | Status | Note |
 |---|---|---|---|
-| P4-1 | Unit tests for maps, boxes, steps, formatting, coverage | DONE | 31 tests passing |
-| P4-2 | Structural gate on the shipped PDF + print-logic tests | DONE | `node --test` gates the shipped Brussels solid-fuel PDF (4-page structure + declaration tick) in `test/output.test.js`; `tools/check-pdf.py` kept as a manual operator tool; Wallonia/Flanders print HTML covered by `test/print-*.test.js` and `e2e-*.html` |
+| P4-1 | Unit tests for maps, boxes, steps, formatting, coverage | DONE | Covered in `test/`; run with `npm test` |
+| P4-2 | Structural gate on the shipped PDF + print-logic tests | DONE | `node --test` gates the PDF produced by the export UI (Brussels solid-fuel: 4-page structure + declaration tick) in `test/output.test.js`; `tools/check-pdf.py` kept as a manual operator tool; Wallonia/Flanders print HTML covered by `test/print-*.test.js`, with `e2e-*.html` as manual browser harnesses |
 | P4-3 | Template hash assertions | DONE | runtime check + `assets/template-hashes.json` |
 | P4-4 | CI command that runs all PDF-related tests | TODO | `npm test` works |
 

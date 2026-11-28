@@ -18,13 +18,9 @@ Open `http://localhost:4173`. The static server is only a local development conv
 npm test
 ```
 
-The suite covers regional rules and deadlines, validation and diagnostics, PDF rendering and attachment storage, the print views, signature handling, FR/NL parity, and service-worker caching. One PDF test runs `tools/check-pdf.py`, which needs Python 3 and its packages:
+The suite covers regional rules and deadlines, validation and diagnostics, PDF rendering and attachment storage, the print views, signature handling, FR/NL parity, and service-worker caching. It is pure Node — no Python or build step is required.
 
-```powershell
-pip install -r tools/requirements.txt
-```
-
-Real-browser end-to-end harnesses (`e2e-*.html`) are not wired into `npm test`.
+`tools/check-pdf.py` is an optional manual operator tool for inspecting generated PDFs; its Python dependencies are listed in `tools/requirements.txt`. The `e2e-*.html` files are manual browser harnesses and are not wired into `npm test`.
 
 ## Structure
 

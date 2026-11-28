@@ -60,6 +60,7 @@ function restoreAttachmentBytes(region){
     for(const [key,files] of map){
       if(files&&files.length) attachmentFiles.set(key,files.map(f=>f.blob||f));
     }
+    showAttachError('');
     render();
   }).catch(e=>{ console.warn('Could not restore attachment bytes',e); showAttachError(tr().attachStorageError); });
 }
@@ -125,6 +126,7 @@ function flashSaveStatus(message){
 }
 function showAttachError(message){
   let el=$('attachError');
+  if(!message){ el?.remove(); return; }
   if(!el && $('form')){
     el=document.createElement('p'); el.id='attachError'; el.className='output-error';
     el.setAttribute('role','alert'); $('form').prepend(el);
@@ -257,7 +259,7 @@ function fieldHTML(f){
       </div>
       <div class="sig-typed" id="${id}-typed" hidden>
         <label class="sig-typed-label" for="${id}-typed-input">${esc(t.sigTypedLabel)}</label>
-        <input id="${id}-typed-input" type="text" data-sig="${f.key}" data-sig-input value="${esc(typed)}" spellcheck="false" autocomplete="off"${invalid}>
+        <input id="${id}-typed-input" type="text" data-sig="${f.key}" data-sig-input value="${esc(typed)}" spellcheck="false" autocomplete="off" aria-describedby="${id}-hint ${id}-note"${invalid}>
       </div>
     </div><p id="${id}-note" class="fhint">${esc(t.signNote)}</p>`;
   } else {
@@ -440,9 +442,11 @@ function render(){
         attachmentLoadVersion++;
         attachmentFiles.set(k,[...el.files]);
         state.data[k]=[...el.files].map(f=>f.name);
-        saveAttachmentBytes(selectedAttachments(),state.region).catch(e=>{
-          console.warn('Could not persist attachment bytes',e); showAttachError(tr().attachStorageError);
-        });
+        saveAttachmentBytes(selectedAttachments(),state.region)
+          .then(()=>showAttachError(''))
+          .catch(e=>{
+            console.warn('Could not persist attachment bytes',e); showAttachError(tr().attachStorageError);
+          });
       }else if(el.type==='checkbox'){
         state.data[k]=el.checked;
       }else if(el.dataset.sub){
@@ -489,9 +493,16 @@ function refreshFieldErrors(){
     const root=$(`row-${field.key}`)||$(`field-${field.key}`)?.closest('.f');
     if(!root) continue;
     root.classList.toggle('bad',!!error);
+    const noteId=field.type==='signature'?`field-${field.key}-note`:'';
     root.querySelectorAll('[data-k], [data-sig]').forEach(input=>{
-      if(error){ input.setAttribute('aria-invalid','true'); input.setAttribute('aria-describedby',`field-${field.key}-error`); }
-      else{ input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); }
+      if(error){
+        input.setAttribute('aria-invalid','true');
+        input.setAttribute('aria-describedby',`field-${field.key}-error${noteId?` ${noteId}`:''}`);
+      }else{
+        input.removeAttribute('aria-invalid');
+        if(noteId) input.setAttribute('aria-describedby',`field-${field.key}-hint ${noteId}`);
+        else input.removeAttribute('aria-describedby');
+      }
     });
     const message=$(`field-${field.key}-error`);
     if(message){
@@ -861,7 +872,9 @@ function renderFinal(){
       if(audits.length){
         const printed=audits.reduce((n,a)=>n+a.printed.length,0);
         const warnings=audits.reduce((n,a)=>n+a.warnings.length,0);
-        lastAuditLine=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`;
+        const details=audits.flatMap(a=>a.warnings||[]).slice(0,3).join(' · ');
+        lastAuditLine=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`+
+          (details?` · ${details}`:'');
         if($('auditLine')) $('auditLine').textContent=lastAuditLine;
       }
       setStatus(statusOnIssue(c.id));

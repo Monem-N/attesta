@@ -42,7 +42,10 @@ function criteriaSpecs(source) {
   const category = categoryFor(source);
   if (!category) return [];
   const gasText = typeof source.gas === 'string' ? source.gas : '';
-  const lpg = (/propaan|butaan/i.test(gasText) || (source.fuel === 'gasvormig' && gasText && !/aardgas/i.test(gasText))) ? 15 : 0;
+  const fuelText = typeof source.fuel === 'string' ? source.fuel : '';
+  // A hidden `gas` value can survive in a saved draft after the wizard switches
+  // to liquid/solid fuel, so the allowance must also require a gaseous fuel.
+  const lpg = (/gas/i.test(fuelText) && gasText && !/aardgas/i.test(gasText)) ? 15 : 0;
   return [
     ['smoke',category.smoke,'max',false],['netTemp',category.netTemp,'max',true],
     ['co2',category.co2,'min',true],['o2',category.o2,'max',true],

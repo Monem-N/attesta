@@ -1,6 +1,6 @@
 # Changelog
 
-## 2026-11-28 — offline cache v20
+## 2026-11-28 — offline cache v21
 
 - Brussels solid-fuel: underline the printed CONFORME / NON CONFORME declaration instead of ticking the neighbouring stopProtocol OUI/NON pair.
 - Removed the unused Wallonia pdf-lib renderers and their tests; the structural PDF gate now checks the Brussels document the app actually generates.

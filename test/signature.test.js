@@ -31,6 +31,9 @@ test('pad round-trip : toData preserves a typed-only signature', () => {
   const saved=pad.toData();
   assert.equal(saved.typed,'Jean Dupont');
   assert.deepEqual(normalizeData(JSON.parse(JSON.stringify(saved))).typed,'Jean Dupont');
+  // Once ink exists, drawn strokes win and a stale typed name must not survive.
+  pad.fromData({v:DATA_VERSION,typed:'Jean Dupont',strokes:[line(4)]});
+  assert.equal(pad.toData().typed,'');
   pad.destroy?.();
 });
 

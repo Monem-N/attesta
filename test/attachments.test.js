@@ -108,6 +108,14 @@ test('clearing a regional draft removes legacy unscoped bytes',async()=>{
   assert.equal(await text(await loadAttachmentBytes('brussels')),'brussels bytes');
 });
 
+test('re-saving one key does not delete other keys in the same scope',async()=>{
+  await saveAttachmentBytes(new Map([['a',[file('A first')]],['b',[file('B kept')]]]),'wallonia');
+  await saveAttachmentBytes(new Map([['a',[file('A second')]],['b',[file('B kept')]]]),'wallonia');
+  const stored=await loadAttachmentBytes('wallonia');
+  assert.equal(await stored.get('a')[0].blob.text(),'A second');
+  assert.equal(await stored.get('b')[0].blob.text(),'B kept');
+});
+
 test('unscoped attachment operations retain their clear-all behavior',async()=>{
   await saveAttachmentBytes(new Map([['tickets',[file('default bytes')]]]));
   assert.equal(await text(await loadAttachmentBytes()),'default bytes');

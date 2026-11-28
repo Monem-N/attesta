@@ -1,4 +1,7 @@
 const CACHE='attesta-v21';
+// Marker written only when every precached asset landed. `activate` keeps the
+// previous cache when it is missing, so a flaky install cannot destroy offline.
+const COMPLETE_KEY='./.offline-complete';
 const ASSETS=[
   './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
   './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
@@ -26,27 +29,46 @@ self.addEventListener('install',e=>{
   // the app with zero offline capability. Missing assets fall back to the
   // network (and the offline 503/index fallback) at fetch time.
   e.waitUntil(caches.open(CACHE).then(async cache=>{
-    await Promise.all(ASSETS.map(async url=>{
-      const fetchOnce=async()=>{
-        const controller=new AbortController();
-        const timer=setTimeout(()=>controller.abort(),15000);
-        try{
-          const response=await fetch(url,{cache:'reload',signal:controller.signal});
-          if(response.ok) await cache.put(url,response);
-        } finally { clearTimeout(timer); }
-      };
-      try{ await fetchOnce(); }
-      catch(_){ try{ await fetchOnce(); }catch(_){ /* leave uncached */ } }
-    }));
+    // Bound concurrency on weak links: a burst of ~40 reload fetches is itself
+    // a cause of failures, and each timeout must cover only the fetch, not the
+    // subsequent cache write of a large PDF/font.
+    const queue=[...ASSETS], results=[];
+    const fetchOnce=async url=>{
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),15000);
+      let response;
+      try{ response=await fetch(url,{cache:'reload',signal:controller.signal}); }
+      finally{ clearTimeout(timer); }
+      if(!response.ok) return false;
+      await cache.put(url,response);
+      return true;
+    };
+    const worker=async()=>{
+      while(queue.length){
+        const url=queue.shift();
+        let ok=false;
+        try{ ok=await fetchOnce(url); }
+        catch(_){ try{ ok=await fetchOnce(url); }catch(_){ ok=false; } }
+        results.push(ok);
+      }
+    };
+    await Promise.all(Array.from({length:6},worker));
+    // A partially populated cache must NOT replace the last complete one.
+    if(results.length===ASSETS.length && results.every(Boolean))
+      await cache.put(COMPLETE_KEY,new Response('complete'));
   }));
 });
 self.addEventListener('message',e=>{
   if(e.data && e.data.type==='SKIP_WAITING') self.skipWaiting();
 });
 self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys()
-    .then(ks=>Promise.all(ks.filter(k=>k.startsWith('attesta-')&&k!==CACHE).map(k=>caches.delete(k))))
-    .then(()=>self.clients.claim()));
+  e.waitUntil(
+    caches.open(CACHE).then(c=>c.match(COMPLETE_KEY)).then(marker=>{
+      if(!marker) return; // keep the previous complete cache
+      return caches.keys().then(ks=>
+        Promise.all(ks.filter(k=>k.startsWith('attesta-')&&k!==CACHE).map(k=>caches.delete(k))));
+    }).then(()=>self.clients.claim())
+  );
 });
 const RUNTIME_EXT=/\.(?:js|css|json|png|jpe?g|pdf|ttf|webmanifest|html)$/i;
 self.addEventListener('fetch',e=>{

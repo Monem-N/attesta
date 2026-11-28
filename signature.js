@@ -284,9 +284,9 @@ export function createSignaturePad(canvas, opts = {}) {
     toData() {
       return {
         v: DATA_VERSION,
-        // A typed-only signature has no strokes; dropping `typed` here would
-        // silently erase it on the next save/reload round trip.
-        typed: data.typed,
+        // Preserve a typed-only signature across save/reload, but let drawn ink
+        // win: keeping a stale typed name would re-render it on top of strokes.
+        typed: data.strokes.length ? '' : data.typed,
         strokes: data.strokes.map((s) => ({ points: decimatePoints(s.points, o.decimateDist) })),
       };
     },

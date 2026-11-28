@@ -10,6 +10,13 @@ test('the wizard gas subtype unlocks the LPG CO allowance', () => {
   assert.equal(lpg.co.max,natural.co.max+15);
 });
 
+test('LPG allowance reaches the printed CO limit with canonical wizard values', () => {
+  const gas=buildFlandersHtml({data:{fuel:'Gasvormig',year:2007,unitOrPulsed:'unit premix',gas:'Propaan'}}).data;
+  assert.equal(gas.lim_co,'≤ 125'); // GUP A 110 + 15
+  const liquid=buildFlandersHtml({data:{fuel:'Vloeibaar',year:2007,gas:'Propaan'}}).data;
+  assert.equal(liquid.lim_co,'≤ 155'); // stale hidden subtype must not apply
+});
+
 test('j07: techCategory GV resolves and is case-insensitive', () => {
   assert.equal(selectedOption('techCategory', 'Erkend technicus gasvormige brandstof (GV)'), 'gv');
   assert.equal(selectedOption('techCategory', 'Erkend verwarmingsaannemer (VA+)'), 'va');

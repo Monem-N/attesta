@@ -47,9 +47,14 @@ test('official print logos are available offline',()=>{
 });
 
 function makeSwSandbox(fetchImpl){
-  const listeners=new Map(), fetched=[], stored=new Map(), cached=new Map();
+  const listeners=new Map(), fetched=[], stored=new Map();
+  const oldCaches=new Set(), deleted=[];
   let skipped=false;
-  const cache={ async addAll(){}, async put(url,response){ stored.set(url,response); } };
+  const cache={
+    async addAll(){},
+    async put(url,response){ stored.set(String(url),response); },
+    async match(url){ return stored.get(String(url))||null; },
+  };
   const sandbox={
     URL,
     AbortController,
@@ -58,17 +63,22 @@ function makeSwSandbox(fetchImpl){
     Response,
     caches:{
       open:async()=>cache,
-      match:async request=>cached.get(String(request))||null,
+      match:async request=>stored.get(String(request))||null,
+      keys:async()=>[...oldCaches,...stored.keys()],
+      delete:async key=>{
+        deleted.push(key); oldCaches.delete(key); stored.delete(key);
+      },
     },
     fetch:fetchImpl||(async(url,options)=>{ fetched.push({url,options}); return {ok:true}; }),
     self:{
       addEventListener:(type,handler)=>listeners.set(type,handler),
       skipWaiting:async()=>{ skipped=true; },
+      clients:{claim:async()=>{}},
       location:{origin:'https://example.test'},
     }
   };
   vm.runInNewContext(serviceWorker,sandbox);
-  return {listeners,fetched,stored,cached,isSkipped:()=>skipped};
+  return {listeners,fetched,stored,oldCaches,deleted,isSkipped:()=>skipped};
 }
 
 test('service-worker install refreshes every precache entry from the network without skipWaiting',async()=>{
@@ -76,8 +86,10 @@ test('service-worker install refreshes every precache entry from the network wit
   let installPromise;
   listeners.get('install')({waitUntil:promise=>{ installPromise=promise; }});
   await installPromise;
-  assert.deepEqual(fetched.map(call=>call.url),precacheUrls);
-  assert.equal(stored.size,precacheUrls.length);
+  assert.deepEqual(fetched.map(call=>call.url).sort(),[...precacheUrls].sort());
+  // Every asset plus the completeness marker is written on a successful install.
+  assert.equal(stored.size,precacheUrls.length+1);
+  assert.ok(stored.has('./.offline-complete'));
   assert.ok(fetched.every(call=>call.options?.cache==='reload'));
   // Install must NOT take over immediately; the app prompts the user to reload.
   assert.equal(isSkipped(),false);
@@ -97,10 +109,39 @@ test('service-worker ignores unrelated messages',async()=>{
   assert.equal(isSkipped(),false);
 });
 
+test('install retries a flaky precache fetch and passes an abort signal',async()=>{
+  let calls=0;
+  const {listeners,fetched,stored}=makeSwSandbox(async()=>{
+    if(++calls===1) throw new Error('flaky');
+    return {ok:true};
+  });
+  let installPromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  assert.equal(calls,precacheUrls.length+1);
+  assert.equal(stored.size,precacheUrls.length+1);
+  assert.ok(fetched.every(call=>call.options?.signal));
+});
+
+test('a partially populated install does not delete the previous cache',async()=>{
+  const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('br-solid-fuel-model.pdf'),
+  }));
+  oldCaches.add('attesta-v20');
+  let installPromise, activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.equal(stored.has('./.offline-complete'),false);
+  assert.ok(oldCaches.has('attesta-v20'));
+  assert.ok(!deleted.includes('attesta-v20'));
+});
+
 test('offline navigation falls back to the cached app shell',async()=>{
   const shell={ok:true,body:'shell'};
-  const {listeners,cached}=makeSwSandbox(async()=>{ throw new Error('offline'); });
-  cached.set('./index.html',shell);
+  const {listeners,stored}=makeSwSandbox(async()=>{ throw new Error('offline'); });
+  stored.set('./index.html',shell);
   let result;
   listeners.get('fetch')({
     request:{method:'GET',mode:'navigate',url:'https://example.test/?region=wallonia&step=2'},
@@ -113,7 +154,7 @@ test('runtime cache ignores query-string deep links',async()=>{
   const {listeners,stored}=makeSwSandbox(async()=>({ok:true,clone:()=>({})}));
   let result;
   listeners.get('fetch')({
-    request:{method:'GET',mode:'cors',url:'https://example.test/?region=flanders&step=1'},
+    request:{method:'GET',mode:'cors',url:'https://example.test/app.js?region=flanders&step=1'},
     respondWith:p=>{ result=p; },
   });
   await result;

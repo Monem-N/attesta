@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 const tmp=os.tmpdir();
 const libPath=path.join(tmp,'attesta-output-pdf-lib.cjs');
@@ -78,6 +79,36 @@ test('shipped Brussels solid-fuel PDF is a structurally valid 4-page document',a
   assert.equal(doc.getPageCount(),4);
 });
 
+test('Wallonia orifices exemption marks the correct OUI/NON box',async()=>{
+  const exempt=await buildAttestation({region:'wallonia',data:{controlDate:'2026-01-31',orifices:'Dispensé'}});
+  const present=await buildAttestation({region:'wallonia',data:{controlDate:'2026-01-31',orifices:'Présent et conforme'}});
+  assert.ok(exempt.audit.printed.includes('orifices:oui'));
+  assert.ok(!exempt.audit.printed.includes('orifices:non'));
+  assert.ok(present.audit.printed.includes('orifices:non'));
+  assert.ok(!present.audit.printed.includes('orifices:oui'));
+});
+
+test('Wallonia global verdict cannot contradict a failing comparison column',async()=>{
+  const blob=await buildAttestation({region:'wallonia',data:{
+    controlDate:'2026-01-31',cmpSmoke:'non OK',globalResult:'',
+  }});
+  assert.ok(blob.audit.printed.includes('verdict:global:non OK'));
+});
+
+test('oversized attachment is rejected before its bytes are decoded',async()=>{
+  let decoded=false;
+  const file={
+    name:'huge.png',type:'image/png',size:26*1024*1024,
+    arrayBuffer:async()=>{ decoded=true; return new Uint8Array([1]).buffer; },
+  };
+  await assert.rejects(
+    buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}},
+      new Map([['tickets',[file]]])),
+    e=>e.stage==='attachment'
+  );
+  assert.equal(decoded,false);
+});
+
 test('Brussels declaration words are pinned in the option map',async()=>{
   const r=await fetch('assets/br-option-marks.json');
   assert.equal(r.ok,true);
@@ -87,10 +118,12 @@ test('Brussels declaration words are pinned in the option map',async()=>{
   assert.equal(marks.stopProtocol,undefined);
 });
 
-test('coordinate-bearing assets are hash-pinned',()=>{
+test('coordinate-bearing assets are hash-pinned to their current bytes',()=>{
   const hashes=JSON.parse(fs.readFileSync(new URL('../assets/template-hashes.json',import.meta.url),'utf8'));
-  for(const name of ['checkbox-rects.json','br-option-marks.json','wa-attestation-blank.pdf'])
-    assert.ok(hashes[name],`${name} has no pinned hash`);
+  for(const name of ['checkbox-rects.json','br-option-marks.json','wa-attestation-blank.pdf']){
+    const bytes=fs.readFileSync(new URL(`../assets/${name}`,import.meta.url));
+    assert.equal(hashes[name],createHash('sha256').update(bytes).digest('hex'),`${name} hash drifted`);
+  }
 });
 
 test('export rejects an unbounded number of attachments',async()=>{

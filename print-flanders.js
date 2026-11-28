@@ -84,7 +84,9 @@ export function buildFlandersHtml(state) {
   // category + "Performances minimales" limit strings (official row 10)
   const cat = categoryFor(data.fuel, data.year, data.unitOrPulsed);
   const gasText=scalarText(data.gas);
-  const lpg = (data.fuel === 'gasvormig' && gasText && !/aardgas/i.test(gasText)) ? 15 : 0;
+  // Keep the printed limit in sync with computeVerdicts(): canonical option
+  // value is 'Gasvormig', and a stale hidden gas subtype must not apply.
+  const lpg = (/gas/i.test(scalarText(data.fuel)) && gasText && !/aardgas/i.test(gasText)) ? 15 : 0;
   data.waCategory = cat ? cat.code : '';
   data.lim_smoke = cat && cat.smoke != null ? '≤ ' + cat.smoke : '—';
   data.lim_net = cat && cat.netTemp != null ? '≤ ' + cat.netTemp : '—';

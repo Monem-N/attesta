@@ -268,6 +268,13 @@ test('migrateProfile upgrades a missing/older version without data loss',()=>{
   assert.equal(m.recognition.wallonia.techAgrement,'05431');
 });
 
+test('app.js keeps the export audit line outside the DOM and purges offline cache',()=>{
+  assert.ok(appSource.includes('let lastAuditLine'));
+  assert.ok(appSource.includes('lastAuditLine=`${t.auditSummary}'));
+  assert.match(appSource,/caches\.keys\(\)/);
+  assert.match(appSource,/caches\.delete\(k\)/);
+});
+
 test('app.js routes draft reads through migrateDraft',()=>{
   assert.match(appSource,/function migrateDraft\(raw,region\)/);
   assert.match(appSource,/s=migrateDraft\(JSON\.parse\(localStorage\.getItem\(KEY\)\)\)/);

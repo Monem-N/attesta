@@ -7,10 +7,19 @@ import {selectedOption,valueFor,fmtDots,buildWalloniaHtml,renderWalloniaPrintHtm
 const parsedDocs=[];
 globalThis.DOMParser=class{
   parseFromString(html){
-    const ticks=[...html.matchAll(/data-tick="([^"]+)"/g)].map(m=>({
-      dataset:{tick:m[1]},textContent:'',classList:{toggle(c,on){ this.on=on; }}
-    }));
-    const doc={ticks,documentElement:{outerHTML:html},querySelectorAll(sel){ return sel==='[data-tick]'?ticks:[]; }};
+    const ticks=[...html.matchAll(/data-tick="([^"]+)"/g)].map(m=>{
+      const t={dataset:{tick:m[1]},textContent:'',on:false};
+      t.classList={toggle(_c,on){ t.on=on; }};
+      return t;
+    });
+    const doc={ticks,querySelectorAll(sel){ return sel==='[data-tick]'?ticks:[]; },get documentElement(){
+      let out=html;
+      for(const t of ticks){
+        const needle=`<i data-tick="${t.dataset.tick}"></i>`;
+        out=out.replace(needle,`<i data-tick="${t.dataset.tick}"${t.on?' class="on"':''}>${t.textContent}</i>`);
+      }
+      return {outerHTML:out};
+    }};
     parsedDocs.push(doc);
     return doc;
   }
@@ -49,11 +58,11 @@ test('Wallonia print tolerates malformed persisted scalars',()=>{
 
 test('a non-exempt orifices answer also ticks the printed NON box',()=>{
   const template='<html><body><i data-tick="orifices:oui"></i><i data-tick="orifices:non"></i><i data-tick="orifices:conforme"></i></body></html>';
-  renderWalloniaPrintHtml({region:'wallonia',data:{orifices:'Présent et conforme'}},template);
-  const ticks=Object.fromEntries(parsedDocs.at(-1).ticks.map(el=>[el.dataset.tick,el.textContent]));
-  assert.equal(ticks['orifices:non'],'✓');
-  assert.equal(ticks['orifices:conforme'],'✓');
-  assert.equal(ticks['orifices:oui'],'');
+  const out=renderWalloniaPrintHtml({region:'wallonia',data:{orifices:'Présent et conforme'}},template);
+  assert.ok(out.includes('data-tick="orifices:non" class="on">✓'),out);
+  assert.ok(out.includes('data-tick="orifices:conforme" class="on">✓'),out);
+  assert.ok(out.includes('data-tick="orifices:oui"></i>'),out);
+  assert.equal(parsedDocs.length>0,true);
 });
 
 test('date formatting accepts both ISO and slash',()=>{

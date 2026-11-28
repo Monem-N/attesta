@@ -7,10 +7,19 @@ import {buildBrusselsHtml,selectedOption,valueFor,renderBrusselsPrintHtml} from 
 const parsedDocs=[];
 globalThis.DOMParser=class{
   parseFromString(html){
-    const ticks=[...html.matchAll(/data-tick="([^"]+)"/g)].map(m=>({
-      dataset:{tick:m[1]},textContent:'',classList:{toggle(c,on){ this.on=on; }},setAttribute(){},
-    }));
-    const doc={ticks,documentElement:{outerHTML:html},querySelectorAll(sel){ return sel==='[data-tick]'?ticks:[]; }};
+    const ticks=[...html.matchAll(/data-tick="([^"]+)"/g)].map(m=>{
+      const t={dataset:{tick:m[1]},textContent:'',on:false};
+      t.classList={toggle(_c,on){ t.on=on; }}; t.setAttribute=()=>{};
+      return t;
+    });
+    const doc={ticks,querySelectorAll(sel){ return sel==='[data-tick]'?ticks:[]; },get documentElement(){
+      let out=html;
+      for(const t of ticks){
+        const needle=`<i data-tick="${t.dataset.tick}"></i>`;
+        out=out.replace(needle,`<i data-tick="${t.dataset.tick}"${t.on?' class="on"':''}>${t.textContent}</i>`);
+      }
+      return {outerHTML:out};
+    }};
     parsedDocs.push(doc);
     return doc;
   }
@@ -20,10 +29,10 @@ import {LEGACY_MAPS} from '../regions/legacy-maps.js';
 
 test('Brussels print normalises case when matching data-tick options',()=>{
   const template='<html><body><i data-tick="conformity:CONFORME"></i><i data-tick="conformity:non conforme"></i></body></html>';
-  renderBrusselsPrintHtml({region:'brussels',data:{fuel:'Solide',conformity:'CONFORME'}},template);
-  const ticks=Object.fromEntries(parsedDocs.at(-1).ticks.map(el=>[el.dataset.tick,el.textContent]));
-  assert.equal(ticks['conformity:CONFORME'],'✓');
-  assert.equal(ticks['conformity:non conforme'],'');
+  const out=renderBrusselsPrintHtml({region:'brussels',data:{fuel:'Solide',conformity:'CONFORME'}},template);
+  assert.ok(out.includes('data-tick="conformity:CONFORME" class="on">✓'),out);
+  assert.ok(out.includes('data-tick="conformity:non conforme"></i>'),out);
+  assert.equal(parsedDocs.length>0,true);
 });
 
 test('Brussels nonconformity uses the five-month remedy deadline',()=>{

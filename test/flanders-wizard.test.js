@@ -34,6 +34,14 @@ test('keuring requires all four signed-off conclusions',()=>{
   const incomplete={...keuring,conformRookgas:undefined};
   assert.deepEqual(missingRequired(incomplete),['conformRookgas']);
 });
+test('gas subtype is collected only for gaseous fuel',()=>{
+  const field=flanders.steps.flatMap(s=>s.fields).find(f=>f.key==='gas');
+  assert.ok(field,'wizard must collect a gas subtype for the LPG allowance');
+  assert.equal(field.when({fuel:'Gasvormig'}),true);
+  assert.equal(field.when({fuel:'Vloeibaar'}),false);
+  assert.equal(field.when({fuel:'Vast'}),false);
+});
+
 test('solid-fuel tradesman does not need a GV/TV recognition number',()=>{
   const solid={...base,techCategory:'Geschoold vakman (vaste brandstof)',techAgrement:''};
   const field=flanders.steps.flatMap(s=>s.fields).find(f=>f.key==='techAgrement');

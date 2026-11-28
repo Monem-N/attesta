@@ -187,6 +187,7 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   const orificesAnswered=!!scalarText(d.orifices), orificesExempt=has(d.orifices,/dispens/i);
   P.box(400,651,orificesExempt); P.T('OUI',412,652,8.5,INK);
   P.box(451,651,orificesAnswered&&!orificesExempt); P.T('NON',463,652,8.5,INK);
+  if(audit && orificesAnswered) audit.printed.push(`orifices:${orificesExempt?'oui':'non'}`);
   P.box(66,674,has(d.orifices,/pr[eé]sent et conforme/i)); P.T('Présent et conforme',78,675,8.5,INK);
   P.box(66,685,has(d.orifices,/pr[eé]sent et non conforme/i)); P.T('Présent et non conforme',78,686,8.5,INK);
   P.box(66,695,has(d.orifices,/absent/i)); P.T('Absent et techniquement non réalisable',78,696,8.5,INK);
@@ -221,10 +222,12 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   ['smoke','flueTemp','co2','o2','co','efficiency'].forEach((k,i)=>{ const v=cmp(k); P.T(v||'',cmpCols[i],ay+4,8.5,(v==='non OK')?RED:INK,50); });
   P.line(60,ay+14,535,INK,0.9);
   P.T('Résultat global',60,ay+30,8.5,INK,140);
-  // evaluateCriteria covers all six columns (including smoke and O2). Keep a
-  // manual override only when no measured column actually failed.
-  const g=ev.globalResult==='non OK'?'non OK':(d.globalResult||ev.globalResult||'OK');
+  // evaluateCriteria covers all six columns, and each column also has a manual
+  // comparison override. Never print OK while any of them reads "non OK".
+  const anyColumnBad=['smoke','flueTemp','co2','o2','co','efficiency'].some(k=>cmp(k)==='non OK');
+  const g=(ev.globalResult==='non OK'||anyColumnBad)?'non OK':(d.globalResult||ev.globalResult||'OK');
   P.T(g,cmpCols[0],ay+30,8.5,g==='non OK'?RED:INK,60);
+  if(audit) audit.printed.push(`verdict:global:${g}`);
   // tickets + complementary
   P.T('ATTENTION : les tickets sur lesquels figurent les résultats des mesures, mentionnant l’heure et la date, doivent être agrafés.',60,ay+52,8,SOFT,480);
   P.T('Dérogation : transmission électronique via un protocole fermé non modifiable par l’opérateur.',60,ay+64,8,SOFT,480);
@@ -323,14 +326,17 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   ].forEach((l,i)=>P.T(l,60,430+i*12,8.2,RED,480));
 
   /* ============ PAGES 5–9 : real vector reference pages ============ */
+  const missingReference=()=>{
+    if(audit) audit.warnings.push('Modèle officiel (pages 5–9) indisponible — attestation incomplète');
+  };
   try{
     const r=await fetch('assets/wa-attestation-blank.pdf');
     if(r&&r.ok){
       const src=await window.PDFLib.PDFDocument.load(await r.arrayBuffer());
       const copied=await doc.copyPages(src,[4,5,6,7,8]);
       copied.forEach(p=>doc.addPage(p));
-    }
-  }catch(e){ /* reference pages optional */ }
+    }else missingReference();
+  }catch(e){ missingReference(); }
 
   // Page-number footers on every generated page (1/9 … 9/9).
   const total=doc.getPageCount();
