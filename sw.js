@@ -1,6 +1,7 @@
-const CACHE='attesta-v19';
+const CACHE='attesta-v20';
 const ASSETS=[
   './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
+  './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
   './regions/wallonia.js','./regions/flanders.js','./regions/flanders-pdf.js','./regions/wallonia-criteria.js','./regions/flanders-criteria.js',
   './regions/pdf-render.js','./regions/wallonia-pdf.js','./regions/brussels.js',
   './print-wallonia.js','./print-flanders.js','./print-brussels.js',
@@ -18,11 +19,22 @@ self.addEventListener('install',e=>{
   // Cache Storage otherwise survives a new worker until the next cache bump.
   // Do NOT skipWaiting here: a new version waits so the app can prompt the
   // technician to reload rather than swapping assets mid-job.
+  // Best-effort: cache what we can, retry a failed asset once, and never reject
+  // the whole install — one flaky download on a weak first load must not leave
+  // the app with zero offline capability. Missing assets fall back to the
+  // network (and the offline 503/index fallback) at fetch time.
   e.waitUntil(caches.open(CACHE).then(async cache=>{
     await Promise.all(ASSETS.map(async url=>{
-      const response=await fetch(url,{cache:'reload'});
-      if(!response.ok) throw new Error(`Offline asset failed: ${url}`);
-      await cache.put(url,response);
+      const fetchOnce=async()=>{
+        const controller=new AbortController();
+        const timer=setTimeout(()=>controller.abort(),15000);
+        try{
+          const response=await fetch(url,{cache:'reload',signal:controller.signal});
+          if(response.ok) await cache.put(url,response);
+        } finally { clearTimeout(timer); }
+      };
+      try{ await fetchOnce(); }
+      catch(_){ try{ await fetchOnce(); }catch(_){ /* leave uncached */ } }
     }));
   }));
 });

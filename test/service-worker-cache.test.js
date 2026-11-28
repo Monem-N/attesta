@@ -52,6 +52,9 @@ function makeSwSandbox(){
   const cache={ async addAll(){}, async put(url,response){ stored.set(url,response); } };
   const sandbox={
     URL,
+    AbortController,
+    setTimeout,
+    clearTimeout,
     caches:{open:async()=>cache},
     fetch:async(url,options)=>{ fetched.push({url,options}); return {ok:true}; },
     self:{

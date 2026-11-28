@@ -116,6 +116,9 @@ function flashSaveStatus(message){
   const el=$('saveStatus');
   if(el){ el.textContent=message; el.classList.add('show'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('show'),1600); }
 }
+// Persist a status transition and re-render so the status line and the
+// "Mark as submitted" control reflect it immediately (not on the next edit).
+function setStatus(status){ state.status=status; save(); render(); }
 function cfg(){ return REGIONS[state.region]; }
 // pdf-lib + fontkit are heavy (~1.3 MB); load them only when a PDF is generated.
 let pdfLibsPromise=null;
@@ -791,6 +794,7 @@ function renderFinal(){
       if(!w) throw new Error('print popup blocked');
       w.document.open(); w.document.write(printHtml); w.document.close();
       w.addEventListener('load',()=>{ w.focus(); w.print(); },{once:true});
+      setStatus(statusOnIssue('brussels'));
     }catch(e){ showOutputError(e.message||'print-failed'); }
     finally{ generating=false; if($('goPrint')){ $('goPrint').disabled=false; } }
   };
@@ -810,7 +814,7 @@ function renderFinal(){
         const blob=await buildAttestation(state,selectedAttachments());
         download(blob,'attesta-brussels-data.json');
         window.open(c.encoder,'_blank','noopener');
-        state.status=statusOnHandoff(c.id); save();
+        setStatus(statusOnHandoff(c.id));
         return;
       }
       const audits=[];
@@ -833,7 +837,7 @@ function renderFinal(){
         const warnings=audits.reduce((n,a)=>n+a.warnings.length,0);
         $('auditLine').textContent=`${t.auditSummary}: ${printed} · ${t.auditWarnings}: ${warnings}`;
       }
-      state.status=statusOnIssue(c.id); save();
+      setStatus(statusOnIssue(c.id));
     }catch(e){
       console.error('Could not generate attestation',e);
       const stageMessages={font:t.errFont,template:t.errTemplate,annex:t.errAnnex,attachment:t.errAttachment};
