@@ -25,8 +25,8 @@ export const wallonia = {
   lang: 'fr',
   output: 'pdf',
   background: 'assets/wa-attestation-bg.pdf',
-  // AWAC prints a numeric registration number (e.g. 05431), never a category prefix.
-  recognition: [/^(?:(?:GII|GI|L)[\s-]?)?\d{1,7}$/i],
+  // Recognition validation lives in input-validation.js (recognitionPattern),
+  // the single source of truth shared by the wizard and the profile editor.
 
   rules: {
     nextDue(date, data) {

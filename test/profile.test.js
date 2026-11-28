@@ -146,7 +146,9 @@ test('app.js centralizes prefill in prefillFor and uses it at all three sites',(
   assert.match(appSource,/function prefillFor\(region\)/);
   assert.match(appSource,/const \{data,applied\}=prefillFor\(requested\)/);
   assert.match(appSource,/const \{data,applied\}=prefillFor\(b\.dataset\.region\)/);
-  assert.match(appSource,/const prefill=changingRegion\?prefillFor\(region\):null/);
+  // A stored region draft wins over a fresh prefill on Back/Forward.
+  assert.match(appSource,/const saved=changingRegion\?readRegionDraft\(region\):null/);
+  assert.match(appSource,/const prefill=changingRegion&&!saved\?prefillFor\(region\):null/);
   // Deep-link derives the chip flag from the FINAL draft (deep-link bug fix).
   assert.match(appSource,/profileApplied=s\.profileApplied===true/);
   // Resume path must keep an empty data object (no profile prefill).
@@ -267,9 +269,9 @@ test('migrateProfile upgrades a missing/older version without data loss',()=>{
 });
 
 test('app.js routes draft reads through migrateDraft',()=>{
-  assert.match(appSource,/function migrateDraft\(raw\)/);
+  assert.match(appSource,/function migrateDraft\(raw,region\)/);
   assert.match(appSource,/s=migrateDraft\(JSON\.parse\(localStorage\.getItem\(KEY\)\)\)/);
-  assert.ok(appSource.includes('const saved=migrateDraft(JSON.parse(localStorage.getItem(`${KEY}.${region}`)))'));
+  assert.ok(appSource.includes('const saved=migrateDraft(JSON.parse(localStorage.getItem(`${KEY}.${region}`)),region)'));
 });
 
 test('app.js wires profile export and import in the editor',()=>{

@@ -275,8 +275,12 @@ export function validateWorkflow(config,data,files){
       else if(count!==null && count!==1) errors.systemType='invalid';
       if(power!==null && power>100) errors.systemType='invalid';
     }
-    if(systemType.startsWith('Type 2') && power!==null && power<=100 && (count===null || count<=1))
-      errors.boilerCount='required';
+    if(systemType.startsWith('Type 2') && power!==null && power<=100){
+      if(isEmpty(value.boilerCount)) errors.boilerCount='required';
+      // The field is filled but inconsistent with Type 2 — that is an invalid
+      // combination, not a missing value. Keep 'required' for blank fields.
+      else if(count!==null && count<=1) errors.systemType='invalid';
+    }
     if(power!==null){
       if(power>=1000 && value.annex1mw!==true) errors.annex1mw='required';
       else if(power<1000 && value.annex1mw===true) errors.annex1mw='invalid';

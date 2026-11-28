@@ -30,7 +30,8 @@ test('Wallonia map has no orphan or colliding anchors',()=>{
 
 test('Flanders maps jointly cover every printable wizard field',()=>{
   const union=Object.assign({},...Object.values(FL_MAPS));
-  assert.deepEqual(missing(flanders,union),['document','condensation']);
+  // `gas` is a subtype used only by the CO allowance, not printed as a field.
+  assert.deepEqual(missing(flanders,union),['document','gas','condensation']);
 });
 
 // Regression guard: the Brussels solid-fuel map is known to be incomplete

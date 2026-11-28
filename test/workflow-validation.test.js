@@ -84,6 +84,10 @@ test('Brussels system type enforces the limits stated in its own options', () =>
   const type2=validateWorkflow(brussels,{systemType:'Type 2 (> 100 kW ou plusieurs chaudières)',powerKw:'80',boilerCount:''});
   assert.equal(type2.boilerCount,'required');
   assert.equal(validateWorkflow(brussels,{systemType:'Type 2 (> 100 kW ou plusieurs chaudières)',powerKw:'120',boilerCount:''}).systemType,undefined);
+  // A populated but too-low count is an invalid combination, not a blank field.
+  const filled=validateWorkflow(brussels,{systemType:'Type 2 (> 100 kW ou plusieurs chaudières)',powerKw:'80',boilerCount:'1'});
+  assert.equal(filled.boilerCount,undefined);
+  assert.equal(filled.systemType,'invalid');
 });
 
 test('Brussels Type 1 requires its single boiler count', () => {

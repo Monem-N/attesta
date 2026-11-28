@@ -221,7 +221,9 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit){
   ['smoke','flueTemp','co2','o2','co','efficiency'].forEach((k,i)=>{ const v=cmp(k); P.T(v||'',cmpCols[i],ay+4,8.5,(v==='non OK')?RED:INK,50); });
   P.line(60,ay+14,535,INK,0.9);
   P.T('Résultat global',60,ay+30,8.5,INK,140);
-  const g= cmp('co')==='non OK'||cmp('co2')==='non OK'||cmp('efficiency')==='non OK'||cmp('flueTemp')==='non OK'?'non OK':(d.globalResult||'OK');
+  // evaluateCriteria covers all six columns (including smoke and O2). Keep a
+  // manual override only when no measured column actually failed.
+  const g=ev.globalResult==='non OK'?'non OK':(d.globalResult||ev.globalResult||'OK');
   P.T(g,cmpCols[0],ay+30,8.5,g==='non OK'?RED:INK,60);
   // tickets + complementary
   P.T('ATTENTION : les tickets sur lesquels figurent les résultats des mesures, mentionnant l’heure et la date, doivent être agrafés.',60,ay+52,8,SOFT,480);

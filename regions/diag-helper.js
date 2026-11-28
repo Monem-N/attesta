@@ -22,8 +22,13 @@ export function diagOutcome(d) {
       if (D === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Modification après le 30/04/2015, depuis ≥ 2 ans — diagnostic à réaliser.' };
       if (D === 'NON') return { cls: 'warn', t: 'Attendre', d: 'Modification après le 30/04/2015, depuis < 2 ans — attendre le 1er contrôle après 2 ans.' };
     }
-    if (E === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Diagnostic déjà reporté — à réaliser, installation en ordre.' };
-    if (E === 'NON') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Report toléré une seule fois — diagnostic à réaliser au prochain contrôle périodique.' };
+    // Point E is only reachable when C = NON. With C = OUI and D unanswered the
+    // tree is incomplete; consulting E here produced a definitive instruction
+    // from the wrong branch.
+    if (C === 'NON') {
+      if (E === 'OUI') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Diagnostic déjà reporté — à réaliser, installation en ordre.' };
+      if (E === 'NON') return { cls: 'ok', t: 'Effectuer un diagnostic approfondi', d: 'Report toléré une seule fois — diagnostic à réaliser au prochain contrôle périodique.' };
+    }
   }
   return { cls: '', t: 'Répondez aux questions', d: 'Le résultat se calcule automatiquement en suivant l’arbre A → E.' };
 }

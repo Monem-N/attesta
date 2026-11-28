@@ -29,7 +29,7 @@ function tr(){ return T[activeLang()]||T.fr; }
 const ACK_KEY='attesta.acks.v1';
 let acks=loadAcks();
 function loadAcks(){ try{return JSON.parse(sessionStorage.getItem(ACK_KEY))||{};}catch(e){return {};} }
-function saveAcks(){ sessionStorage.setItem(ACK_KEY,JSON.stringify(acks)); }
+function saveAcks(){ try{ sessionStorage.setItem(ACK_KEY,JSON.stringify(acks)); }catch(e){ console.warn('Could not save acknowledgements',e); } }
 
 import {isComplete,statusText,statusOnIssue,statusOnHandoff} from './status.js';
 
@@ -93,13 +93,15 @@ function isDraft(value,region){
 }
 // Single entry point for reading a stored draft. Centralizes version handling so
 // future field changes migrate here (drafts are versioned by the KEY name).
-function migrateDraft(raw){
-  if(!isDraft(raw)) return null;
+function migrateDraft(raw,region){
+  if(!isDraft(raw,region)) return null;
+  // Apply the legacy status migration to every draft source, not just load().
+  if(raw.status==='Done') raw.status='Issued';
   return raw;
 }
 function readRegionDraft(region){
   try{
-    const saved=migrateDraft(JSON.parse(localStorage.getItem(`${KEY}.${region}`)));
+    const saved=migrateDraft(JSON.parse(localStorage.getItem(`${KEY}.${region}`)),region);
     if(saved){
       saved.step=normalizeStep(saved.step,REGIONS[region].steps.length);
       return saved;
@@ -108,12 +110,14 @@ function readRegionDraft(region){
   return null;
 }
 function save(){
+  let saved=false;
   try{
     localStorage.setItem(KEY,JSON.stringify(state));
     if(state.region) localStorage.setItem(`${KEY}.${state.region}`,JSON.stringify(state));
+    saved=true;
   }
   catch(e){ console.warn('Could not save draft',e); }
-  flashSaveStatus(tr().saved);
+  flashSaveStatus(saved?tr().saved:tr().saveFailed);
 }
 function flashSaveStatus(message){
   const el=$('saveStatus');
@@ -236,7 +240,7 @@ function fieldHTML(f){
     const stored=(v&&typeof v==='object'&&!Array.isArray(v))?v:null;
     const typed=stored&&typeof stored.typed==='string'?stored.typed:'';
     input=`<div class="sig">
-      <canvas class="sig-canvas" id="${id}" role="img" aria-label="${esc(t.sigAria)}" aria-describedby="${id}-hint"></canvas>
+      <canvas class="sig-canvas" id="${id}" role="img" aria-label="${esc(t.sigAria)}" aria-describedby="${id}-hint ${id}-note"></canvas>
       <div class="sig-hint" id="${id}-hint">${esc(t.sigHint)}</div>
       <div class="sig-actions">
         <button type="button" class="btn back sig-btn" data-act="clear">${esc(t.sigClear)}</button>
@@ -247,7 +251,7 @@ function fieldHTML(f){
         <label class="sig-typed-label" for="${id}-typed-input">${esc(t.sigTypedLabel)}</label>
         <input id="${id}-typed-input" type="text" data-sig="${f.key}" data-sig-input value="${esc(typed)}" spellcheck="false" autocomplete="off"${invalid}>
       </div>
-    </div>`;
+    </div><p id="${id}-note" class="fhint">${esc(t.signNote)}</p>`;
   } else {
     const type=fieldInputType(f);
     input=`<input id="${id}"${name} type="${type}" data-k="${f.key}" value="${esc(v)}" ${f.required?'required':''}${invalid} spellcheck="false" autocomplete="off">`;
@@ -656,6 +660,9 @@ function renderProfileEditor(){
       const parsed=JSON.parse(await file.text());
       if(!parsed||typeof parsed!=='object'||Array.isArray(parsed)) throw new Error('shape');
       profileDraft=sanitizeProfileCategories(migrateProfile(parsed));
+      // The toast says the profile is imported, so persist it now rather than
+      // waiting for an explicit Save that the user may never click.
+      saveProfile(profileDraft);
       render();
       flashSaveStatus(tr().importOk);
     }catch(e){ flashSaveStatus(tr().importInvalid); }
@@ -898,7 +905,9 @@ function validateDraft(){
   if(invalid){
     const firstIndex=c.steps.findIndex(step=>step.fields.some(field=>fieldVisible(field)&&validationErrors[field.key]));
     state.step=firstIndex>=0?firstIndex:0;
-    render();
+    // Every other step transition persists and deep-links the new step; this
+    // jump must too, or a reload returns to the final screen in a loop.
+    save(); syncURL(); render();
     requestAnimationFrame(()=>document.querySelector('.f.bad [data-k], .mrow.bad [data-k], .f.bad [data-sig]')?.focus());
   }
   return !invalid;
@@ -959,16 +968,25 @@ window.addEventListener('popstate',()=>{
   const q=new URLSearchParams(location.search);
   const region=q.get('region');
   if(region&&hasOwn(REGIONS,region)){
-    const step=normalizeStep(q.get('step'),REGIONS[region].steps.length);
+    const stepFromUrl=normalizeStep(q.get('step'),REGIONS[region].steps.length);
     const changingRegion=state.region!==region;
-    const prefill=changingRegion?prefillFor(region):null;
-    state={region,step,data:prefill?prefill.data:state.data,status:changingRegion?'Draft':state.status,
-      lang:changingRegion?REGIONS[region].lang:state.lang,
-      profileApplied:changingRegion?prefill.applied:(state.profileApplied===true)};
+    // Mirror load(): a stored draft for this region wins over a fresh prefill,
+    // otherwise Back/Forward silently destroys locally saved answers.
+    const saved=changingRegion?readRegionDraft(region):null;
+    const prefill=changingRegion&&!saved?prefillFor(region):null;
+    state={
+      region,
+      step: q.has('step')?stepFromUrl:(saved?saved.step:stepFromUrl),
+      data: saved?saved.data:(prefill?prefill.data:state.data),
+      status: saved?saved.status:(changingRegion?'Draft':state.status),
+      lang: saved?(saved.lang||REGIONS[region].lang):(changingRegion?REGIONS[region].lang:state.lang),
+      profileApplied: saved?(saved.profileApplied===true):(prefill?prefill.applied:(state.profileApplied===true))
+    };
     profileApplied=state.profileApplied;
     validationErrors={};
     lastAuditLine='';
     if(changingRegion) resetAttachmentFiles();
+    if(saved) restoreAttachmentBytes(region);
     lastFocusKey=null;
     save(); render();
   }else if(!region && state.region){

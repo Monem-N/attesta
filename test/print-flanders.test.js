@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import {categoryFor, computeVerdicts, limitsForField} from '../regions/flanders-criteria.js';
 import {selectedOption, categoryFor as printCategoryFor, computeVerdicts as printVerdicts, buildFlandersHtml, valueFor, fmtDots} from '../print-flanders.js';
 
+test('the wizard gas subtype unlocks the LPG CO allowance', () => {
+  const data={fuel:'Gasvormig',year:2000,unitOrPulsed:'unit premix'};
+  const natural=limitsForField({...data,gas:'Aardgas'});
+  const lpg=limitsForField({...data,gas:'Propaan'});
+  assert.equal(lpg.co.max,natural.co.max+15);
+});
+
 test('j07: techCategory GV resolves and is case-insensitive', () => {
   assert.equal(selectedOption('techCategory', 'Erkend technicus gasvormige brandstof (GV)'), 'gv');
   assert.equal(selectedOption('techCategory', 'Erkend verwarmingsaannemer (VA+)'), 'va');

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {flanders, B, O} from '../regions/flanders.js';
 import {buildFlandersHtml} from '../print-flanders.js';
+import {recognitionPattern} from '../input-validation.js';
 
 const isB = v => v && typeof v === 'object' && !Array.isArray(v) && ('nl' in v || 'fr' in v);
 const fields = flanders.steps.flatMap(s => s.fields);
@@ -53,7 +54,7 @@ test('rules still resolve on canonical values regardless of UI language', () => 
   assert.ok(/Keuringsrapport/i.test(doc.options[1].v));
   assert.ok(!/Keuringsrapport/i.test(doc.options[0].v));
   assert.ok(/gas/i.test(flanders.steps[3].fields.find(f => f.key === 'fuel').options[0].v));
-  assert.match(flanders.recognition[0].source, /GV/);
+  assert.match(recognitionPattern('flanders',{techCategory:'Erkend technicus gasvormige brandstof (GV)'}).source, /GV/);
   const due = flanders.rules.nextDue('2026-01-31', {fuel: 'Gasvormig', powerKw: '80'});
   assert.equal(due.years, 2);
 });

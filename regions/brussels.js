@@ -24,7 +24,6 @@ export const brussels = {
   output: 'json',
   background: 'assets/br-solid-fuel-model.pdf',
   encoder: 'https://peb-epb.brussels/att-frontoffice/pwa/index.html',
-  recognition: [/^GI$/i,/^GII$/i,/^L$/i,/^RESCERT/i],
 
   rules: {
     nextDue(date,data){

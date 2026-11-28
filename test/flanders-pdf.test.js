@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {FL_MAPS, BOX_SELECT, anchorOf, isPaired, explicitBoxes, flTextValue} from '../regions/flanders-pdf.js';
 import {flanders} from '../regions/flanders.js';
+import {recognitionPattern} from '../input-validation.js';
 
 const rects=JSON.parse(readFileSync(new URL('../assets/checkbox-rects.json',import.meta.url),'utf8'));
 const center=b=>[(b[0]+b[2])/2,(b[1]+b[3])/2];
@@ -101,6 +102,6 @@ test('keuring-only fields are gated on the document choice',()=>{
 test('Flanders legal deadlines and recognition patterns are present',()=>{
   assert.equal(flanders.rules.registrationDeadline('2026-01-31').getDate(),28);
   assert.equal(flanders.rules.remedy('2026-01-31').getMonth(),3);
-  assert.ok(flanders.recognition.some(r=>r.test('VA+12345')));
-  assert.ok(flanders.recognition.some(r=>r.test('GV12345')));
+  assert.ok(recognitionPattern('flanders',{techCategory:'VA+'}).test('VA+12345'));
+  assert.ok(recognitionPattern('flanders',{techCategory:'Erkend technicus gasvormige brandstof (GV)'}).test('GV12345'));
 });

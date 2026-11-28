@@ -10,6 +10,7 @@ const F=(key,label,type='text',extra={})=>({key,label,type,...extra});
 const req=f=>({...f,required:true});
 const whenKeuring=d=>/Keuringsrapport/i.test(scalarText(d.document));
 const whenNotKeuring=d=>!whenKeuring(d);
+const whenGas=d=>/gasvormig/i.test(scalarText(d.fuel));
 const addMonths=(date,months)=>{
   const d=new Date(date); const day=d.getDate();
   d.setDate(1); d.setMonth(d.getMonth()+months);
@@ -33,7 +34,6 @@ export const flanders = {
   output: 'pdf',
   documents: ['model-verbrandingsattest','model-reinigingsattest'],
   background: 'assets/fl-model-verbrandingsattest.pdf',
-  recognition: [/^GV\d{5}$/i,/^TV\d{5}$/i,/^VA\+\d{5}$/i],
 
   rules: {
     nextDue(date,data){
@@ -86,6 +86,12 @@ export const flanders = {
         O('Gasvormig','Gasvormig','Gazeux'),
         O('Vloeibaar','Vloeibaar','Liquide'),
         O('Vast','Vast','Solide')]})),
+      // The LPG +15 mg/kWh CO allowance in flanders-criteria.js needs a gas
+      // subtype; without this field the wizard can never supply one.
+      F('gas',B('Gastype','Type de gaz'),'select',{options:[
+        O('Aardgas','Aardgas','Gaz naturel'),
+        O('Propaan','Propaan','Propane'),
+        O('Butaan','Butaan','Butane')],when:whenGas}),
       req(F('powerKw',B('Nominaal vermogen (kW)','Puissance nominale (kW)'),'number',{min:0.01})),
       F('central',B('Centraal toestel','Appareil central'),'select',{options:[O('Ja','Ja','Oui'),O('Nee','Nee','Non')]}),
       F('type',B('Type','Type'),'select',{options:[O('B','B'),O('C','C')]}),

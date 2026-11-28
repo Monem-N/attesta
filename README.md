@@ -10,7 +10,7 @@ ES modules and PDF assets require an HTTP origin. No backend or build step is ne
 npm start
 ```
 
-Open `http://localhost:4173`. The static server is only a local development convenience; production can be deployed to GitHub Pages or a static host.
+Open `http://localhost:4173`. The static server is only a local development convenience; production can be deployed to GitHub Pages or a static host over HTTPS. Service workers require a secure context (HTTPS, or localhost), and `sw.js` registers with the default scope of its own directory — keep the app's files together at the deployment base path.
 
 ## Tests
 
@@ -18,17 +18,35 @@ Open `http://localhost:4173`. The static server is only a local development conv
 npm test
 ```
 
-The current tests cover regional deadline rules. Browser, PDF-render, and PWA coverage are not yet included.
+The suite covers regional rules and deadlines, validation and diagnostics, PDF rendering and attachment storage, the print views, signature handling, FR/NL parity, and service-worker caching. One PDF test runs `tools/check-pdf.py`, which needs Python 3 and its packages:
+
+```powershell
+pip install -r tools/requirements.txt
+```
+
+Real-browser end-to-end harnesses (`e2e-*.html`) are not wired into `npm test`.
 
 ## Structure
 
 - `index.html`, `styles.css`, `app.js`: wizard shell, state, navigation, validation, and UI.
-- `regions/*.js`: region-specific steps, recognition rules, and due-date calculations.
-- `output.js`: official-model PDF loading, overlays, Brussels payload creation, and optional attachment/annex handling.
+- `profile.js`, `status.js`, `attachments.js`: technician profile, job status, and IndexedDB ticket bytes.
+- `regions/*.js`: region-specific steps, criteria, deadline rules, and the declarative Wallonia generator.
+- `input-validation.js`, `lang.js`, `i18n.js`: validation, bilingual value resolution, and FR/NL copy.
+- `output.js`, `regions/pdf-render.js`: official-model PDF loading, overlays, Brussels payload creation, and attachment handling.
+- `print-wallonia.js`, `print-flanders.js`, `print-brussels.js`: browser-rendered A4 print views.
 - `signature.js`: optional handwritten signature pad (pointer events, pressure/velocity ink) and its PNG/typed rendering.
-- `assets/`: official source and converted PDF models.
-- `docs/field-matrix.md`: PDF field anchors and model inventory.
-- `sw.js`, `manifest.webmanifest`: PWA caching and installation metadata.
+- `assets/`: official source and converted PDF models, coordinate maps, and install icons.
+- `docs/field-matrix.md`, `docs/pdf-pipeline-tasks.md`: field anchors, model inventory, and pipeline status.
+- `sw.js`, `manifest.webmanifest`: offline caching and installation metadata.
+
+## Updating offline assets
+
+`sw.js` pins every precached file under `const CACHE='attesta-v20'`. Increment
+that version whenever any precached asset changes (a module, template, PDF,
+icon, or style sheet); otherwise installed clients keep serving the old cached
+copy and no update prompt appears. The worker deliberately does not call
+`skipWaiting` on install so a technician is never swapped mid-job — the app
+offers a Reload action once the new worker is waiting.
 
 ## Signature field
 
