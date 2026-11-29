@@ -48,8 +48,13 @@ test('official print logos are available offline',()=>{
 
 function makeSwSandbox(fetchImpl){
   const listeners=new Map(), fetched=[], stored=new Map();
-  const oldCaches=new Set(), deleted=[], clientMessages=[];
-  const client={postMessage:msg=>clientMessages.push(msg)};
+  const oldCaches=new Set(), deleted=[], clientMessages=[], navigated=[];
+  const client={
+    postMessage:msg=>clientMessages.push(msg),
+    focused:true,
+    url:'https://example.test/',
+    navigate:async url=>{ navigated.push(url); },
+  };
   let skipped=false, claimed=false;
   const timers=[];
   const cache={
@@ -84,7 +89,7 @@ function makeSwSandbox(fetchImpl){
     }
   };
   vm.runInNewContext(serviceWorker,sandbox);
-  return {listeners,fetched,stored,oldCaches,deleted,clientMessages,timers,
+  return {listeners,fetched,stored,oldCaches,deleted,clientMessages,navigated,timers,
     fireLastTimer:()=>timers[timers.length-1]?.fn(),
     isSkipped:()=>skipped,isClaimed:()=>claimed};
 }
@@ -115,6 +120,27 @@ test('service-worker ignores unrelated messages',async()=>{
   listeners.get('message')({data:{type:'OTHER'}});
   listeners.get('message')({});
   assert.equal(isSkipped(),false);
+});
+
+test('one-time legacy crossover activates and reloads only the focused tab',async()=>{
+  const {listeners,stored,oldCaches,navigated,isSkipped,isClaimed}=makeSwSandbox();
+  oldCaches.add('attesta-v34-staging');
+  let installPromise,activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  // Pre-auto-adopt clients cannot apply an update themselves, so take over.
+  assert.equal(isSkipped(),true);
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.equal(isClaimed(),true);
+  assert.deepEqual(navigated,['https://example.test/']);
+  assert.ok(stored.has('./.legacy-crossed'));
+
+  // The marker makes the crossover one-shot: future updates use the app prompt.
+  navigated.length=0;
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.deepEqual(navigated,[]);
 });
 
 test('a failed OPTIONAL asset does not block install or cache cleanup',async()=>{

@@ -1,8 +1,12 @@
-const CACHE='attesta-v34';
+const CACHE='attesta-v35';
 // Installs go into a separate staging cache. The previous release's cache is
 // never mutated during install, so a flaky update cannot destroy offline.
 const ACTIVE=`${CACHE}-staging`;
 const COMPLETE_KEY='./.offline-complete';
+// One-shot migration marker: clients older than the app-level auto-adopt logic
+// cannot apply an update by themselves, so the worker reloads the focused tab
+// once. After this marker exists, the app's own prompt/auto-adopt takes over.
+const CROSSOVER_KEY='./.legacy-crossed';
 const ASSETS=[
   './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./validation-scalars.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
   './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
@@ -103,6 +107,11 @@ self.addEventListener('install',e=>{
       console.warn('[Attesta] optional assets not cached:',optionalFailures);
     if(requiredMissing.length===0)
       await cache.put(COMPLETE_KEY,new Response('complete'));
+    // One-time crossover: a page still running pre-v34 code only shows a prompt.
+    // Take over immediately on a fully successful install so it gets the new
+    // app; later updates go back to the app-driven activation path.
+    if(keysBefore.some(k=>k.startsWith('attesta-')&&k!==ACTIVE) && !(await cache.match(CROSSOVER_KEY)))
+      self.skipWaiting();
   })());
 });
 self.addEventListener('message',e=>{
@@ -125,16 +134,26 @@ self.addEventListener('message',e=>{
   }
 });
 self.addEventListener('activate',e=>{
-  e.waitUntil(
-    caches.open(ACTIVE).then(c=>c.match(COMPLETE_KEY)).then(marker=>{
-      // Keep every existing cache when the new staging cache is incomplete.
-      if(!marker) return false; // never claim an incomplete cache
-      const keep=new Set([ACTIVE]);
-      return caches.keys()
-        .then(ks=>Promise.all(ks.filter(k=>k.startsWith('attesta-')&&!keep.has(k)).map(k=>caches.delete(k))))
-        .then(()=>true);
-    }).then(ok=>{ if(ok) return self.clients.claim(); })
-  );
+  e.waitUntil((async()=>{
+    const cache=await caches.open(ACTIVE);
+    // Keep every existing cache when the new staging cache is incomplete.
+    if(!(await cache.match(COMPLETE_KEY))) return false; // never claim an incomplete cache
+    // Detect a legacy crossover before older caches are removed.
+    const legacy=(await caches.keys()).some(k=>k.startsWith('attesta-')&&k!==ACTIVE) &&
+                 !(await cache.match(CROSSOVER_KEY));
+    const keys=await caches.keys();
+    await Promise.all(keys.filter(k=>k.startsWith('attesta-')&&k!==ACTIVE).map(k=>caches.delete(k)));
+    await self.clients.claim();
+    if(!legacy) return true;
+    await cache.put(CROSSOVER_KEY,new Response('crossed'));
+    // Only the focused tab reloads; a background tab may hold a job in progress.
+    for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})){
+      if(client.focused && typeof client.navigate==='function'){
+        try{ await client.navigate(client.url); }catch(_e){ /* tab closed */ }
+      }
+    }
+    return true;
+  })());
 });
 const RUNTIME_EXT=/\.(?:js|css|json|png|jpe?g|pdf|ttf|webmanifest|html)$/i;
 self.addEventListener('fetch',e=>{
