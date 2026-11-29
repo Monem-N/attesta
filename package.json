@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "npx --yes http-server -p 4173 -c-1",
-    "test": "node --test"
+    "test": "node --test",
+    "test:browser": "python tools/browser_verify.py"
   }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29 — verification pass
+
+- Added `tools/browser_verify.py` + `npm run test:browser`: prints each region's shipped A4 output in Chromium, compares page counts, official-model labels and page bounds, and checks the 320px wizard UX. Wired into `.github/workflows/browser.yml`.
+- Fixed a Brussels print-header overflow found by visual comparison; results and remaining gaps are in `docs/verification-report.md`.
+- Reconciled `docs/pdf-pipeline-tasks.md`, `PRODUCT.md`, `docs/surface-brief-attesta-wizard.md`, `boiler-attestation-tool-plan.md` and `docs/field-matrix.md` with the shipped output paths and status machine.
+
 ## 2026-11-29 — cross-session review follow-ups (offline cache v33)
 
 - Attachment flush tracks raw write promises so failed writes are no longer reported as success; reload and purge block on failed flushes.

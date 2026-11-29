@@ -211,7 +211,7 @@ Flanders; pdf-lib is used for the Brussels solid-fuel download only:
 | Wallonia PDF (secondary) | `wa-template.js` | `x60 yTop258 w220 h42` |
 | Flanders PDF (secondary) | `FL_MAPS` | verbranding `29/721`, keuring `25/705`, reiniging `290/668` |
 
-All PDF boxes are **À VALIDER** against a rendered page. `drawImage` uses
+All PDF boxes remain **À VALIDER** against a rendered page: `tools/browser_verify.py` checks page counts and required official labels for the shipped outputs, but does not certify coordinate placement or legal validity. `drawImage` uses
 bottom-left origin: `toPdfY(page.getHeight(), yTop + height)`. Both the drawn
 strokes and the typed fallback are rasterised to a transparent PNG (the typed
 name is drawn italic with the platform UI font, so no extra font is vendored);

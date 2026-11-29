@@ -57,9 +57,9 @@ One shared stepped form + one config object per region that swaps fields, rules,
 4. **Appliance** — fuel, power kW, make, model, serial, year, burner type, system type (Brussels 1/2), connection type.
 5. **Measurements** — fuel-specific fields, initial vs final series (Flanders), analyzer ticket photo/PDF upload.
 6. **Checks & result** — ventilation, flue, safety devices, CO ambient (Brussels), diagnostic approfondi (Wallonia >20 kW), conformity, defects, computed next-due date, signatures.
-7. **Final screen** — region-specific: Download PDF (Wallonia / Flanders / Brussels solid fuel) or "Import into BE encoder" (Brussels gas/liquid — download import file + link + read-only summary for manual re-entry).
+7. **Final screen** — region-specific: print/download PDF (Wallonia / Flanders browser-rendered HTML; Brussels solid fuel pdf-lib) or "Open BE encoder" (Brussels gas/liquid — download data-prep JSON + link + read-only summary/checklist for manual re-entry; no `.attest` import file).
 
-- Status tracker per job: `Draft → Ready → Submitted (ref + timestamp) → Done`. The Flanders gate lives here.
+- Status tracker per job: `Draft → Prepared → Issued/Registered → Submitted (user-asserted ref + timestamp)`. The Flanders gate lives here; legacy `Ready`/`Done` drafts are migrated on load.
 
 ## Data & rules engine
 

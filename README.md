@@ -20,7 +20,19 @@ npm test
 
 The suite covers regional rules and deadlines, validation and diagnostics, PDF rendering and attachment storage, the print views, signature handling, FR/NL parity, and service-worker caching. It is pure Node — no Python or build step is required.
 
-`tools/check-pdf.py` is an optional manual operator tool for inspecting generated PDFs; its Python dependencies are listed in `tools/requirements.txt`. The `e2e-*.html` files are manual browser harnesses and are not wired into `npm test`.
+`tools/check-pdf.py` is an optional manual operator tool for inspecting generated PDFs; its Python dependencies are listed in `tools/requirements.txt`. The `e2e-*.html` files remain manual browser harnesses.
+
+### Browser verification
+
+A second suite checks the **shipped** output paths in a real browser and compares them with the official models:
+
+```powershell
+pip install -r tools/requirements-browser.txt
+python -m playwright install chromium
+npm run test:browser
+```
+
+`tools/browser_verify.py` prints each region's A4 output through `print-*.js` (Wallonia, both Flanders document choices, Brussels solid fuel), checks page counts and required labels from `assets/*model*.pdf`, and exercises the wizard at 320px (no overflow, no glossary overlap, 44px targets, conditional fields, focus, scroll reset, history). It runs in CI via `.github/workflows/browser.yml`. Results and remaining gaps are recorded in `docs/verification-report.md`. This does **not** replace legal review of the official models.
 
 ## Structure
 

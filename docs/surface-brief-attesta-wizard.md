@@ -22,7 +22,7 @@ A recognized/agréé heating technician, on-site at the end of a boiler control,
 
 ## 5. States and ranges
 - **Technician profile:** entered once, remembered in localStorage, reused every job (editable later).
-- **Draft:** auto-saved; resumable on same device; job status `Draft → Ready → Submitted (ref+ts) → Done`.
+- **Draft:** auto-saved; resumable on same device; job status `Draft → Prepared → Issued/Registered → Submitted (ref+ts)`. Print flows require explicit issue confirmation.
 - **Flanders gate:** download disabled until VEKA reference + timestamp entered; shows the 30-day data checklist + deep link.
 - **Brussels gas/liquid:** end screen is data-prep (read-only summary + checklist + deep link), never a download button.
 - **First-run / empty:** no tech profile yet → step 2 prompts for it once.

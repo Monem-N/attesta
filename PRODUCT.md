@@ -40,13 +40,13 @@ The tool asks a short series of questions (wizard steps, ~6 fields max per step)
 
 ### Capabilities
 - Multi-region wizard (Wallonia, Flanders, Brussels) with per-region field visibility and validation.
-- PDF generation via pdf-lib: official model PDF as background + text overlay at fixed x/y + signature image + analyzer-ticket pages.
+- Regional output: Wallonia and Flanders use browser-rendered A4 HTML print views (including signature and conditional rows); Brussels solid fuel uses the pdf-lib generator (official background + overlay + signature + analyzer-ticket pages); Brussels gas/liquid prepares a JSON handoff.
 - Flanders gate: download blocked until VEKA registration reference + timestamp recorded.
 - Brussels gas/liquid data prep: structured JSON + read-only summary + checklist + deep-link to BE encoder for manual re-key. The `.attest` import format is proprietary and undocumented — third-party generation is not possible without a convention agreement with Bruxelles Environnement.
-- Brussels solid fuel PDF: official BE model + ≥1000 kW combustion annex auto-included.
+- Brussels solid fuel PDF: official BE model; for ≥1000 kW the separate `br-1mw-annex.pdf` is appended and filled (the base model's page 4 is the `< 1 MW` table).
 - Auto-computed next control date per region rules.
 - Draft auto-save to localStorage.
-- Status tracker per job: Draft → Ready → Submitted → Done.
+- Status tracker per job: `Draft → Prepared → Issued` (Wallonia/Brussels) or `Registered` (Flanders), with user-asserted `Submitted`; printed flows stay `Prepared` until the technician confirms the document was saved. Legacy `Ready`/`Done` drafts are migrated.
 - **Dutch-language output for Flanders models** (`model-keuringsrapport`, `model-verbrandingsattest`, `model-reinigingsattest`).
 
 ### Constraints
@@ -59,8 +59,8 @@ The tool asks a short series of questions (wizard steps, ~6 fields max per step)
 - **Official models may change.** PDF backgrounds must be versioned in the repo; coordinate drift is a known risk.
 - **Brussels `.attest` import format is proprietary and undocumented.** Third-party generation requires a convention agreement with Bruxelles Environnement (vendor onboarding). The tool uses a data-prep + manual re-key approach for Brussels gas/liquid.
 
-### Undecided
-- **Phase 0b (in progress):** models downloaded and coordinates recorded in `docs/field-matrix.md`; remaining = tune overlay coordinates against rendered pages (Phase 1) and legal review per region.
+### Verification status
+- Models are downloaded and anchors/coordinates are recorded in `docs/field-matrix.md`. `tools/browser_verify.py` checks the shipped print outputs against the official models in a real browser and runs in CI; **legal review and visual sign-off per region are still outstanding**.
 
 ### Resolved decisions
 - **100 kW boundary conflict:** At exactly 100 kW the law (AGW art. 13, ≤100 kW = 3 yrs) governs over model footnote 14 (≥100 kW = 2 yrs). **Decision:** use 3 years and show a UI warning to the technician explaining the footnote conflict.
