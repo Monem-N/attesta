@@ -21,7 +21,9 @@ const addYears=(date,years)=>{
 const residentialEligible=data =>
   /habitation|résidentiel/i.test(scalarText(data?.building)) &&
   data?.residentialDeferralUsed==='Non' &&
-  !/^oui$/i.test(scalarText(data?.safetyRisk));
+  // A blank answer must NOT be read as "no danger": the reduced deadline needs
+  // an explicit negative safety assessment.
+  scalarText(data?.safetyRisk).toUpperCase()==='NON';
 
 export const wallonia = {
   id: 'wallonia',

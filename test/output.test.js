@@ -28,12 +28,12 @@ test('the Flanders cleaning model uses the annual cleaning date, not the 2-year 
   assert.equal(combustion.date.getFullYear(),2028);
 });
 
-test('buildAttestation selects the cleaning model for the cleaning document',async()=>{
+test('the combined document exports the combustion model with the 2-year deadline',async()=>{
   const data={fuel:'Gasvormig',document:'Verbrandingsattest + reinigingsattest',controlDate:'2026-01-31'};
   const blob=await buildAttestation({region:'flanders',data});
   assert.equal(blob.type,'application/pdf');
-  assert.equal(blob.audit.template.model,'fl-reiniging');
-  assert.equal(nextDueForModel(blob.audit.template.model,data.controlDate,data).date.getFullYear(),2027);
+  assert.equal(blob.audit.template.model,'fl-verbranding');
+  assert.equal(nextDueForModel(blob.audit.template.model,data.controlDate,data).date.getFullYear(),2028);
 });
 
 test('the Brussels data-prep payload carries the computed next-control date',async()=>{
@@ -157,6 +157,17 @@ test('a tampered official model fails the template stage instead of drawing stal
       buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}}),
       e=>e.stage==='template');
   }finally{ globalThis.fetch=prior; }
+});
+
+test('template verification fails closed when SHA-256 is unavailable',async()=>{
+  const previous=globalThis.crypto;
+  Object.defineProperty(globalThis,'crypto',{value:{},configurable:true});
+  try{
+    await assert.rejects(buildAttestation({region:'brussels',data:{fuel:'Solide',controlDate:'2026-01-31',conformity:'CONFORME'}}),
+      e=>e.stage==='template');
+  }finally{
+    Object.defineProperty(globalThis,'crypto',{value:previous,configurable:true});
+  }
 });
 
 test('a tampered Wallonia reference model fails the template stage',async()=>{

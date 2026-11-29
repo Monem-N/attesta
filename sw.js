@@ -1,4 +1,4 @@
-const CACHE='attesta-v26';
+const CACHE='attesta-v33';
 // Installs go into a separate staging cache. The previous release's cache is
 // never mutated during install, so a flaky update cannot destroy offline.
 const ACTIVE=`${CACHE}-staging`;
@@ -7,7 +7,7 @@ const ASSETS=[
   './','./index.html','./styles.css','./app.js','./lang.js','./input-validation.js','./validation-scalars.js','./output.js','./manifest.webmanifest','./profile.js','./i18n.js',
   './assets/icons/icon-192.png','./assets/icons/icon-512.png','./assets/icons/icon-maskable-512.png',
   './regions/wallonia.js','./regions/flanders.js','./regions/flanders-pdf.js','./regions/wallonia-criteria.js','./regions/flanders-criteria.js',
-  './regions/pdf-render.js','./regions/wallonia-pdf.js','./regions/brussels.js',
+  './regions/pdf-render.js','./regions/wallonia-pdf.js','./regions/brussels.js','./fetch-timeout.js',
   './print-wallonia.js','./print-flanders.js','./print-brussels.js',
   './regions/checkbox-vocab.js','./regions/diag-helper.js','./regions/legacy-maps.js','./regions/models.js','./regions/wa-template.js',
   './wallonia.html','./flanders.html','./brussels.html',
@@ -35,15 +35,21 @@ self.addEventListener('install',e=>{
   // Do NOT skipWaiting here: a new version waits so the app can prompt the
   // technician to reload rather than swapping assets mid-job.
   e.waitUntil((async()=>{
-    const cache=await caches.open(ACTIVE);
-    // Was there a known-good cache before this install? First-ever installs
-    // have nothing to fall back to, so they must stay bootable even if partial.
-    let hadComplete=false;
-    for(const key of await caches.keys()){
-      if(!key.startsWith('attesta-')||key===ACTIVE) continue;
-      if(await (await caches.open(key)).match(COMPLETE_KEY)){ hadComplete=true; break; }
+    // Any previous app cache is a baseline — older versions predate COMPLETE_KEY.
+    // Without this, a real upgrade with one failed required asset is mistaken
+    // for a first install and leaves a mixed stale/new offline shell.
+    let hadBaseline=false;
+    const keysBefore=await caches.keys();
+    // The staging cache itself can be the serving cache when SW.js was edited
+    // without a CACHE bump; treat an already-populated one as a baseline too.
+    for(const key of keysBefore){
+      if(!key.startsWith('attesta-')) continue;
+      const prior=await caches.open(key);
+      if(key===ACTIVE || await prior.match(COMPLETE_KEY) || await prior.match('./index.html') ||
+         await prior.match('./app.js')){ hadBaseline=true; break; }
     }
     // A partial re-install must never inherit a stale "complete" state.
+    const cache=await caches.open(ACTIVE);
     await cache.delete(COMPLETE_KEY);
     const queue=[...ASSETS], results=new Map(), failures=[];
     const fetchOnce=async url=>{
@@ -77,22 +83,24 @@ self.addEventListener('install',e=>{
     await Promise.all(Array.from({length:6},worker));
     const requiredMissing=[...results].filter(([url,ok])=>!ok&&isRequired(url)).map(([url])=>url);
     if(requiredMissing.length){
+      // Name the exact URLs so a failed deploy can be diagnosed without a
+      // debugger; the count alone was useless in the field.
       console.warn('[Attesta] offline install incomplete — required assets missing:',
-        requiredMissing.length, failures.slice(0,8));
+        requiredMissing, failures.slice(0,8));
       try{
-        // An installing worker controls no clients, so include uncontrolled ones.
         for(const client of await self.clients.matchAll({includeUncontrolled:true})){
-          // A closing client must not suppress delivery to the remaining tabs.
-          try{ client.postMessage({type:'INSTALL_FAILED',missing:requiredMissing.length}); }
+          try{ client.postMessage({type:'INSTALL_FAILED',required:requiredMissing}); }
           catch(_e){ /* client closed between matchAll and postMessage */ }
         }
       }catch(_e){ /* no clients to notify */ }
-      if(hadComplete) throw new Error('required precache assets missing');
-      // First install: keep the partial shell so the app can boot online, but
-      // NEVER mark it complete — a partial cache is not a trusted baseline.
+      // Reject even on first install: an installed but unclaimed worker would
+      // never retry (identical script bytes), leaving a permanent partial shell.
+      // A failed registration is retried by the next register()/update().
+      throw new Error(`required precache assets missing${hadBaseline?' (upgrade)':''}`);
     }
-    if(failures.length)
-      console.warn('[Attesta] optional assets not cached:',failures.length,failures.slice(0,8));
+    const optionalFailures=failures.filter(f=>OPTIONAL.has(f.url));
+    if(optionalFailures.length)
+      console.warn('[Attesta] optional assets not cached:',optionalFailures);
     if(requiredMissing.length===0)
       await cache.put(COMPLETE_KEY,new Response('complete'));
   })());
@@ -120,11 +128,12 @@ self.addEventListener('activate',e=>{
   e.waitUntil(
     caches.open(ACTIVE).then(c=>c.match(COMPLETE_KEY)).then(marker=>{
       // Keep every existing cache when the new staging cache is incomplete.
-      if(!marker) return;
+      if(!marker) return false; // never claim an incomplete cache
       const keep=new Set([ACTIVE]);
-      return caches.keys().then(ks=>
-        Promise.all(ks.filter(k=>k.startsWith('attesta-')&&!keep.has(k)).map(k=>caches.delete(k))));
-    }).then(()=>self.clients.claim())
+      return caches.keys()
+        .then(ks=>Promise.all(ks.filter(k=>k.startsWith('attesta-')&&!keep.has(k)).map(k=>caches.delete(k))))
+        .then(()=>true);
+    }).then(ok=>{ if(ok) return self.clients.claim(); })
   );
 });
 const RUNTIME_EXT=/\.(?:js|css|json|png|jpe?g|pdf|ttf|webmanifest|html)$/i;
@@ -137,12 +146,16 @@ self.addEventListener('fetch',e=>{
   // strings carry per-user state (region/step deep links): caching them pins a
   // stale shell forever and leaves a navigation trace in Cache Storage.
   const cacheable=!isNavigation && !url.search && RUNTIME_EXT.test(url.pathname);
-  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request).then(res=>{
+  // A half-open mobile link can leave a network request pending forever; bound
+  // it so navigation falls back to the cached shell instead of hanging.
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),15000);
+  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request,{signal:controller.signal}).then(res=>{
     if(!res.ok) return isNavigation?caches.match('./index.html'):res;
     if(cacheable){
       const copy=res.clone();
       caches.open(ACTIVE).then(c=>c.put(e.request,copy)).catch(()=>{ /* quota: non-fatal */ });
     }
     return res;
-  }).catch(()=>isNavigation?caches.match('./index.html'):new Response('Attesta asset unavailable',{status:503,statusText:'Offline asset unavailable'}))));
+  }).catch(()=>isNavigation?caches.match('./index.html'):new Response('Attesta asset unavailable',{status:503,statusText:'Offline asset unavailable'}))).finally(()=>clearTimeout(timer)));
 });

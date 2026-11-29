@@ -171,7 +171,7 @@ export function walloniaComputed(data){
   else delete out.globalResult;
   if(evaluation.category) out.waCategory=evaluation.category.code;
   // Never carry a stale computed date from a reloaded draft.
-  for(const k of ['nextFrom','nextTo','diagnosticFrom','diagnosticTo','remedyDate','maintenanceDate']) delete out[k];
+  for(const k of ['nextFrom','nextTo','nextNote','diagnosticFrom','diagnosticTo','remedyDate','maintenanceDate']) delete out[k];
   const date=data.controlDate;
   if(date){
     try{
@@ -180,6 +180,14 @@ export function walloniaComputed(data){
       // nextDue() has a control-date fallback for a missing commissioning date,
       // so the printed attestation always carries the regulatory window.
       const due=wallonia.rules.nextDue(date,data);
+      const anchored=!!(data.commissioningDate ||
+        /première mise en service/i.test(scalarText(data.intervention)));
+      // The control-date fallback is provisional: carry the caveat onto the
+      // printed sheet instead of presenting an unanchored deadline as certain.
+      const note=scalarText(due.note);
+      // nextDue()'s note embeds the whole range; the sheet already prints it.
+      out.nextNote=anchored?'':(note.includes(' (à défaut')
+        ? note.slice(note.indexOf(' (à défaut')) : note);
       out.nextFrom=fmt(due.from); out.nextTo=fmt(due.to);
       // The in-depth diagnostic only applies above 20 kW (the page-3 grid is
       // suppressed at/below 20 kW), so its dates must be blank there too.

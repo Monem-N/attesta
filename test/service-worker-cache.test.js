@@ -50,7 +50,8 @@ function makeSwSandbox(fetchImpl){
   const listeners=new Map(), fetched=[], stored=new Map();
   const oldCaches=new Set(), deleted=[], clientMessages=[];
   const client={postMessage:msg=>clientMessages.push(msg)};
-  let skipped=false;
+  let skipped=false, claimed=false;
+  const timers=[];
   const cache={
     async addAll(){},
     async put(url,response){ stored.set(String(url),response); },
@@ -60,8 +61,9 @@ function makeSwSandbox(fetchImpl){
   const sandbox={
     URL,
     AbortController,
-    setTimeout,
-    clearTimeout,
+    // Recorded, not auto-fired: tests can expire a timeout on demand.
+    setTimeout:(fn,ms)=>{ timers.push({fn,ms}); return timers.length; },
+    clearTimeout:()=>{},
     Response,
     caches:{
       open:async()=>cache,
@@ -77,12 +79,14 @@ function makeSwSandbox(fetchImpl){
       skipWaiting:async()=>{ skipped=true; },
       // An installing worker controls no clients: only includeUncontrolled
       // requests may see the page, mirroring the real ServiceWorkerContainer.
-      clients:{claim:async()=>{},matchAll:async opts=>opts?.includeUncontrolled?[client]:[]},
+      clients:{claim:async()=>{ claimed=true; },matchAll:async opts=>opts?.includeUncontrolled?[client]:[]},
       location:{origin:'https://example.test'},
     }
   };
   vm.runInNewContext(serviceWorker,sandbox);
-  return {listeners,fetched,stored,oldCaches,deleted,clientMessages,isSkipped:()=>skipped};
+  return {listeners,fetched,stored,oldCaches,deleted,clientMessages,timers,
+    fireLastTimer:()=>timers[timers.length-1]?.fn(),
+    isSkipped:()=>skipped,isClaimed:()=>claimed};
 }
 
 test('service-worker install refreshes every precache entry from the network without skipWaiting',async()=>{
@@ -188,6 +192,51 @@ test('an incomplete required precache rejects install and keeps the previous cac
   assert.ok(!deleted.includes('attesta-v20'));
 });
 
+test('a pre-marker cache is still a baseline for upgrade safety',async()=>{
+  const {listeners,stored,oldCaches}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('app.js'),
+  }));
+  // Older deployed caches have no COMPLETE_KEY but do hold the app shell.
+  stored.set('./index.html',{ok:true});
+  stored.set('./app.js',{ok:true});
+  oldCaches.add('attesta-v20');
+  let installPromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await assert.rejects(installPromise,/required precache assets missing/);
+});
+
+test('an incomplete cache never claims clients on activate',async()=>{
+  const {listeners,stored,isClaimed}=makeSwSandbox(async()=>({ok:true}));
+  let installPromise, activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  // Remove the marker to simulate a failed/incomplete staging install.
+  stored.delete('./.offline-complete');
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.equal(isClaimed(),false);
+});
+
+test('a complete cache does claim clients on activate',async()=>{
+  const {listeners,isClaimed}=makeSwSandbox(async()=>({ok:true}));
+  let installPromise, activatePromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await installPromise;
+  listeners.get('activate')({waitUntil:p=>{ activatePromise=p; }});
+  await activatePromise;
+  assert.equal(isClaimed(),true);
+});
+
+test('a first-ever install with a failed required asset rejects so it can retry',async()=>{
+  const {listeners,stored}=makeSwSandbox(async url=>({
+    ok:!String(url).includes('app.js'),
+  }));
+  let installPromise;
+  listeners.get('install')({waitUntil:p=>{ installPromise=p; }});
+  await assert.rejects(installPromise,/required precache assets missing/);
+  assert.equal(stored.has('./.offline-complete'),false);
+});
+
 test('a stale completeness marker cannot survive a partial re-install',async()=>{
   const {listeners,stored,oldCaches,deleted}=makeSwSandbox(async url=>({
     ok:!String(url).includes('app.js'),
@@ -202,6 +251,39 @@ test('a stale completeness marker cannot survive a partial re-install',async()=>
   assert.equal(stored.has('./.offline-complete'),false);
   assert.ok(oldCaches.has('attesta-v20'));
   assert.ok(!deleted.includes('attesta-v20'));
+});
+
+test('runtime fetches carry an abort signal',async()=>{
+  let sawSignal=false;
+  const {listeners}=makeSwSandbox(async(_url,options)=>{
+    sawSignal=!!options?.signal;
+    return {ok:true,clone:()=>({})};
+  });
+  let response;
+  listeners.get('fetch')({request:{method:'GET',mode:'navigate',url:'https://example.test/'},
+    respondWith:p=>{ response=p; }});
+  await response;
+  assert.equal(sawSignal,true);
+});
+
+test('a stalled runtime fetch has a 15s abort deadline',async()=>{
+  const {listeners,timers,fireLastTimer}=makeSwSandbox(async()=>({ok:true,clone:()=>({})}));
+  listeners.get('fetch')({request:{method:'GET',mode:'navigate',url:'https://example.test/'},
+    respondWith:()=>{}});
+  assert.equal(timers.length,1);
+  assert.equal(timers[0].ms,15000);
+  // Firing the deadline must not throw even while the request is still pending.
+  fireLastTimer();
+});
+
+test('a non-OK navigation also falls back to the cached shell',async()=>{
+  const {listeners,stored}=makeSwSandbox(async()=>({ok:false,status:503}));
+  const shell={ok:true,body:'shell'};
+  stored.set('./index.html',shell);
+  let response;
+  listeners.get('fetch')({request:{method:'GET',mode:'navigate',url:'https://example.test/'},
+    respondWith:p=>{ response=p; }});
+  assert.equal(await response,shell);
 });
 
 test('offline navigation falls back to the cached app shell',async()=>{

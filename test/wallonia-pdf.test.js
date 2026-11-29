@@ -37,6 +37,15 @@ test('always writes the follow-up range, falling back to the control date',()=>{
   assert.equal(provisional.nextTo,'30/04/2029');
 });
 
+test('an unanchored next-control date carries its provisional caveat',()=>{
+  const provisional=walloniaComputed({controlDate:'2026-01-31',fuel:'Gazeux',powerKw:'80'});
+  assert.ok(provisional.nextFrom);
+  assert.match(provisional.nextNote,/à défaut de date de mise en service/);
+  assert.doesNotMatch(provisional.nextNote,/Contrôle à réaliser entre le/);
+  const anchored=walloniaComputed({controlDate:'2026-01-31',commissioningDate:'2020-01-31',fuel:'Gazeux',powerKw:'80'});
+  assert.equal(anchored.nextNote,'');
+});
+
 test('diagnostic dates are blank at or below 20 kW',()=>{
   const small=walloniaComputed({...gas,powerKw:'20',commissioningDate:'2020-01-31'});
   assert.equal(small.diagnosticFrom,undefined);

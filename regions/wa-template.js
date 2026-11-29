@@ -302,7 +302,20 @@ export async function generateWallonia(data,fontBytes,logoBytes,audit,referenceB
   const row=(y,label,re,a,b)=>{
     P.box(63,y-1,has(fu,re)); P.T(label,79,y,9,INK,200);
     if(a) P.T(fmtDots(a),300,y,9,INK,90);
-    if(b) P.T(`entre le ${fmtDots(a)} et le ${fmtDots(b)}`,330,y,9,INK,200);
+    if(b){
+      P.T(`entre le ${fmtDots(a)} et le ${fmtDots(b)}`,330,y,9,INK,200);
+      // A control-date fallback is provisional; print the caveat below the range.
+      if(d.nextNote){
+        // Keep the caveat on one short line so it cannot cross the row rule or
+        // the next row's date. The HTML sheet shows the full wording.
+        const note=scalarText(d.nextNote).trim();
+        // Decide by measured width, not a character count: the real caveat is
+        // 59 chars yet ~224pt wide, while the short form is ~176pt.
+        const drawn=font.widthOfTextAtSize(note,7.5)>200
+          ? 'Échéance à vérifier (mise en service inconnue)' : note;
+        P.T(drawn,330,y+10,7.5,SOFT,200);
+      }
+    }
     P.line(60,y+12,535,LINE,0.4);
   };
   row(140,'En cas de conformité — prochaine inspection périodique',/prochaine inspection/i,d.nextFrom,d.nextTo);

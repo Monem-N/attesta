@@ -107,6 +107,23 @@ test('legacy bare keys are adopted into the resumed region, not deleted',async()
   assert.equal([...records.keys()].filter(k=>k.endsWith('legacy-ticket')).length,1);
 });
 
+test('a changed-key save rewrites only that ticket',async()=>{
+  const records=globalThis.indexedDB.database.store.records;
+  for(const key of [...records.keys()]) if(key.startsWith('wallonia:')) records.delete(key);
+  await saveAttachmentBytes(new Map([['a',[file('A','a.pdf')]],['b',[file('B','b.pdf')]]]),'wallonia','a');
+  assert.equal(records.has('wallonia:a'),true);
+  assert.equal(records.has('wallonia:b'),false);
+});
+
+test('a legacy key not referenced by the loaded draft is left untouched',async()=>{
+  const records=globalThis.indexedDB.database.store.records;
+  records.set('other-client-ticket',[{name:'other.pdf',blob:file('other','other.pdf')}]);
+  const map=await loadAttachmentBytes('flanders',new Set(['tickets']));
+  assert.equal(map.has('other-client-ticket'),false);
+  assert.equal(records.has('other-client-ticket'),true);
+  assert.equal(records.has('flanders:other-client-ticket'),false);
+});
+
 test('a scoped key always wins over a legacy key with the same name',async()=>{
   const records=globalThis.indexedDB.database.store.records;
   records.set('collision',[{name:'x',blob:file('legacy','x')}]);

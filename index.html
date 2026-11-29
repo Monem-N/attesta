@@ -29,6 +29,7 @@
     <div class="progress" id="progress" role="group" aria-label="Progress"></div>
     <div class="step-count" id="stepCount"></div>
     <span id="saveStatus" class="save-status" role="status" aria-live="polite"></span>
+    <span id="offlineStatus" class="offline-status" role="status" hidden></span>
   </header>
 
   <main class="stage">
@@ -36,6 +37,10 @@
       <h1 id="stepTitle"></h1>
       <p id="stepHint"></p>
     </div>
+    <details class="glossary" id="glossaryBox">
+      <summary id="glossarySummary" aria-controls="glossaryList">Glossaire</summary>
+      <dl id="glossaryList"></dl>
+    </details>
     <div id="warning" role="status" aria-live="polite" hidden></div>
     <form id="form" class="fields" autocomplete="off"></form>
     <noscript>Attesta requires JavaScript to complete the wizard and generate documents.</noscript>
@@ -50,10 +55,6 @@
     <button type="button" class="btn next" id="next">Continue</button>
   </footer>
 </div>
-<details class="glossary">
-  <summary id="glossarySummary">Glossaire</summary>
-  <dl id="glossaryList"></dl>
-</details>
 <script type="module" src="app.js"></script>
 </body>
 </html>

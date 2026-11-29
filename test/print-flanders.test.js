@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {modelForDocument,nextDueForModel} from '../regions/flanders.js';
 import {categoryFor, computeVerdicts, limitsForField} from '../regions/flanders-criteria.js';
 import {selectedOption, tickDataValue, categoryFor as printCategoryFor, computeVerdicts as printVerdicts, buildFlandersHtml, valueFor, fmtDots} from '../print-flanders.js';
 
@@ -27,6 +28,13 @@ test('j07: techCategory GV resolves and is case-insensitive', () => {
 test('j13: /va+/ no longer matches vast/vakman as VA', () => {
   // 'Geschoold ... vaste brandstof' must resolve to geschoold, not va
   assert.equal(selectedOption('techCategory', 'Geschoold vakman vaste brandstof'), 'geschoold');
+});
+
+test('the combined document resolves to the combustion model and deadline', () => {
+  const combined='Verbrandingsattest + reinigingsattest';
+  assert.equal(modelForDocument(combined),'fl-verbranding');
+  assert.equal(nextDueForModel(modelForDocument(combined),'2026-01-31',{fuel:'Gasvormig'}).date.getFullYear(),2028);
+  assert.equal(modelForDocument('Keuringsrapport + verbrandingsattest'),'fl-keuring');
 });
 
 test('the shipped Dutch template has no CDN fonts and binds the technician answer', () => {

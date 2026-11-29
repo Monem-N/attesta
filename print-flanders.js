@@ -4,6 +4,7 @@ import {modelForDocument,nextDueForModel} from './regions/flanders.js';
 import {categoryFor,computeVerdicts} from './regions/flanders-criteria.js';
 import {scalarText} from './input-validation.js';
 import {signatureFor,applySignatureToDocument} from './signature.js';
+import {fetchWithTimeout} from './fetch-timeout.js';
 export {categoryFor,computeVerdicts};
 
 const esc = s => scalarText(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -148,9 +149,8 @@ export function renderFlandersPrintHtml(state, templateHtml, signature) {
 
 export async function openFlandersPrint(state) {
   let res;
-  try { res = await fetch(new URL('./flanders.html', import.meta.url), { headers: { Accept: 'text/html' }, cache: 'no-cache' }); }
+  try { res = await fetchWithTimeout(new URL('./flanders.html', import.meta.url),12000,'print-template',{ headers: { Accept: 'text/html' }, cache: 'no-cache' },r=>r.text()); }
   catch (e) { throw new Error('print-template-unavailable'); }
-  if (!res.ok) throw new Error('print-template-unavailable');
-  return renderFlandersPrintHtml(state, await res.text(),
+  return renderFlandersPrintHtml(state, res,
     signatureFor(state.data.signature, { width: 600, height: 100, lineScale: 2.6 }));
 }

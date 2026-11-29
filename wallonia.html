@@ -8,6 +8,7 @@
 .doc-stack[data-ink="mono"]{--ink:#000;--rule:#000;--tint:#eeeeee;}
 .doc-stack[data-ink="contrast"]{--ink:#000;--rule:#000;--tint:#e2e2e2;--rw:0.8pt;}
 .output-error{border:1px solid #C62828;background:#FDECEC;color:#8E1B12;padding:6px 9px;margin:0 0 8mm;font-weight:700}
+.small{display:block;font-size:9px;color:#555;margin-top:1mm}
 .sheet{
   box-sizing:border-box;width:210mm;min-height:297mm;padding:var(--pm);background:#fff;color:var(--ink);
   font-family:Arial,"Liberation Sans",Helvetica,sans-serif;font-size:var(--fs);line-height:var(--lh);
@@ -511,7 +512,7 @@ table.cat td.code{font-weight:bold;white-space:nowrap}
   <div class="h2">Prochaines interventions</div>
   <table class="f nobreak">
     <tr><td class="k w55">En cas de conformité → prochaine inspection périodique réglementaire à réaliser<span class="sup">(14)</span></td>
-      <td>entre le {{nextFrom}} et le {{nextTo}}</td></tr>
+      <td>entre le {{nextFrom}} et le {{nextTo}}<span class="small">{{nextNote}}</span></td></tr>
     <tr><td class="k">En cas de non-conformité <b>sans mise à l'arrêt</b>, au plus tard le<span class="sup">(15)</span></td>
       <td>{{remedyDate}}</td></tr>
     <tr><td class="k">De contrôle en vue d'une remise en fonctionnement faisant suite à une mise à l'arrêt due à une non-conformité</td>
@@ -519,7 +520,7 @@ table.cat td.code{font-weight:bold;white-space:nowrap}
     <tr><td class="k">D'entretien conseillé par le constructeur, au plus tard le<span class="sup">(16)</span></td>
       <td>{{maintenanceDate}}</td></tr>
     <tr><td class="k">De diagnostic approfondi dans le cadre de l'inspection réglementaire, à réaliser<span class="sup">(17)</span></td>
-      <td>entre le {{nextFrom}} et le {{nextTo}}</td></tr>
+      <td>entre le {{nextFrom}} et le {{nextTo}}<span class="small">{{nextNote}}</span></td></tr>
   </table>
 
   <div class="sig nobreak">

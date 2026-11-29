@@ -14,6 +14,7 @@ import {generateWallonia} from './regions/wa-template.js';
 import {brussels as brusselsRegion, nextControlDate} from './regions/brussels.js';
 import {scalarText,isValidDate} from './input-validation.js';
 import {signatureDataURL,containFit,isPngDataURL} from './signature.js';
+import {fetchWithTimeout} from './fetch-timeout.js';
 
 // Custom Unicode font so FR/NL accents (é/è/à/ï/ç/œ/ĳ) render correctly.
 // StandardFonts.Helvetica (WinAnsi) corrupts several of these.
@@ -25,9 +26,8 @@ let FONT_BYTES=null, HASHES=null;
 async function templateHashes(audit){
   if(!HASHES){
     try{
-      const r=await fetch('assets/template-hashes.json');
-      if(!r.ok) throw new Error('bad response');
-      HASHES=await r.json();
+      const r=await fetchWithTimeout('assets/template-hashes.json',8000,'template-hashes',{},r=>r.json());
+      HASHES=r;
     }catch(e){
       // Never memoize a failed load as a successful empty map.
       if(audit) audit.warnings.push('template-hashes.json unavailable — coordinate verification skipped');
@@ -41,10 +41,11 @@ async function verifyTemplate(name,bytes,audit){
   // Fail closed: an unavailable baseline is not the same as a passing check.
   // A session-wide "already warned" flag would silence later exports.
   if(!expected) throw new PdfStageError('template',`${name}: no hash baseline — verification unavailable`);
-  if(!globalThis.crypto?.subtle){
-    if(audit) audit.warnings.push('SHA-256 unavailable in this context — template verification skipped');
-    return;
-  }
+  // No SHA-256 means coordinates cannot be verified against the pinned bytes.
+  // Drawing them onto an unverified model would produce a plausible but wrong
+  // legal form, so fail closed instead of degrading silently.
+  if(!globalThis.crypto?.subtle)
+    throw new PdfStageError('template','SHA-256 unavailable — template verification cannot run');
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   const actual=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
   // Coordinates are calibrated to exact bytes. Drawing them onto a replaced
@@ -54,9 +55,8 @@ async function verifyTemplate(name,bytes,audit){
 async function loadFontBytes(){
   if(!FONT_BYTES){
     let r;
-    try{ r=await fetch(FONT_URL); }catch(e){ throw new PdfStageError('font','Font file could not be loaded'); }
-    if(!r.ok) throw new PdfStageError('font','Font file could not be loaded');
-    FONT_BYTES=new Uint8Array(await r.arrayBuffer());
+    try{ r=await fetchWithTimeout(FONT_URL,12000,'font',{},r=>r.arrayBuffer()); }catch(e){ throw new PdfStageError('font','Font file could not be loaded'); }
+    FONT_BYTES=new Uint8Array(r);
   }
   return FONT_BYTES;
 }
@@ -175,9 +175,8 @@ let BOXES=null;
 async function checkboxMap(model,audit){
   if(!BOXES){
     try{
-      const r=await fetch('assets/checkbox-rects.json');
-      if(!r.ok) throw new Error('bad response');
-      const bytes=await r.arrayBuffer();
+      const r=await fetchWithTimeout('assets/checkbox-rects.json',10000,'checkbox-map',{},r=>r.arrayBuffer());
+      const bytes=r;
       await verifyTemplate('checkbox-rects.json',bytes,audit);
       BOXES=JSON.parse(new TextDecoder().decode(bytes));
     }catch(e){
@@ -192,9 +191,8 @@ let BR_OPTIONS=null;
 async function brOptionMap(audit){
   if(!BR_OPTIONS){
     try{
-      const r=await fetch('assets/br-option-marks.json');
-      if(!r.ok) throw new Error('bad response');
-      const bytes=await r.arrayBuffer();
+      const r=await fetchWithTimeout('assets/br-option-marks.json',10000,'option-map',{},r=>r.arrayBuffer());
+      const bytes=r;
       await verifyTemplate('br-option-marks.json',bytes,audit);
       BR_OPTIONS=JSON.parse(new TextDecoder().decode(bytes));
     }catch(e){
@@ -461,9 +459,9 @@ export async function buildAttestation(state,attachments){
     // to the generator — a second unverified fetch would defeat the pin.
     let referenceBytes=null;
     try{
-      const r=await fetch(MODEL_ASSETS.wallonia.reference);
-      if(r.ok){
-        referenceBytes=await r.arrayBuffer();
+      const r=await fetchWithTimeout(MODEL_ASSETS.wallonia.reference,12000,'template',{},r=>r.arrayBuffer());
+      if(r){
+        referenceBytes=r;
         await verifyTemplate(MODEL_ASSETS.wallonia.referenceHash,referenceBytes,audit);
       }
     }catch(e){
@@ -475,16 +473,15 @@ export async function buildAttestation(state,attachments){
     const logoBytes=[];
     for(const name of ['wallonie.jpg','dgo4.png','air-climat.jpg']){
       try{
-        const r=await fetch(`assets/logos/${name}`);
-        if(r.ok) logoBytes.push({name,bytes:new Uint8Array(await r.arrayBuffer())});
+        const r=await fetchWithTimeout(`assets/logos/${name}`,8000,'logo',{},r=>r.arrayBuffer());
+        if(r) logoBytes.push({name,bytes:new Uint8Array(r)});
       }catch(e){ /* logo optional */ }
     }
     doc=await generateWallonia(data,await loadFontBytes(),logoBytes,audit,referenceBytes);
   }else{
     let res;
-    try{ res=await fetch(src); }catch(e){ throw new PdfStageError('template','Official model could not be fetched'); }
-    if(!res.ok) throw new PdfStageError('template','Official model could not be fetched');
-    const bytes=await res.arrayBuffer();
+    try{ res=await fetchWithTimeout(src,15000,'template',{},r=>r.arrayBuffer()); }catch(e){ throw new PdfStageError('template',`Official model could not be fetched: ${e?.message||e}`); }
+    const bytes=res;
     audit.template={model,src};
     await verifyTemplate(asset.hash,bytes,audit);
     // The five measurement anchors on page 3 belong to the "< 1 MW" form. A
@@ -504,10 +501,9 @@ export async function buildAttestation(state,attachments){
   // (the two forms are not interchangeable).
   if(model==='br-solid' && d.annex1mw===true){
     let annexRes;
-    try{ annexRes=await fetch(MODEL_ASSETS['br-1mw'].src); }
+    try{ annexRes=await fetchWithTimeout(MODEL_ASSETS['br-1mw'].src,15000,'template',{},r=>r.arrayBuffer()); }
     catch(e){ throw new PdfStageError('template','The ≥1 MW annex could not be fetched'); }
-    if(!annexRes.ok) throw new PdfStageError('template','The ≥1 MW annex could not be fetched');
-    const annexBytes=await annexRes.arrayBuffer();
+    const annexBytes=annexRes;
     audit.template={...audit.template, annex:MODEL_ASSETS['br-1mw'].src};
     await verifyTemplate(MODEL_ASSETS['br-1mw'].hash,annexBytes,audit);
     // Overlay into a private audit so the printed keys identify the annex page.

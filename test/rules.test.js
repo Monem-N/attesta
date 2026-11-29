@@ -45,6 +45,7 @@ test('Wallonia residential exception shortens the remedy deadline to 3 months',(
   // Already used, not a dwelling, or a safety risk: baseline 5 months.
   assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,residentialDeferralUsed:'Oui'})),'2027-03-01');
   assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,safetyRisk:'OUI'})),'2027-03-01');
+  assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,safetyRisk:''})),'2027-03-01');
   assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{...dwelling,building:'Collectif / autre'})),'2027-03-01');
   // Old drafts (no flag) keep the 5-month baseline.
   assert.equal(fmt(wallonia.rules.nonConformity('2026-10-01',{building:'Habitation'})),'2027-03-01');

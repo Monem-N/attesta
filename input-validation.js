@@ -191,7 +191,7 @@ export function hasMissingAttachments(fields,data,files){
   });
 }
 
-function isVisible(field,data){
+export function isVisible(field,data){
   if(typeof field.when!=='function') return true;
   try{ return field.when(data); }catch(e){ return false; }
 }

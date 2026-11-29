@@ -1,5 +1,46 @@
 # Changelog
 
+## 2026-11-29 — cross-session review follow-ups (offline cache v33)
+
+- Attachment flush tracks raw write promises so failed writes are no longer reported as success; reload and purge block on failed flushes.
+- Install baseline detection excludes the not-yet-created staging cache; script loading is bounded; fetch timeouts cover response bodies as well as headers.
+
+## 2026-11-29 — cross-session review follow-ups (offline cache v32)
+
+- All required-asset install failures now reject so a retry can happen; bodies are consumed under the fetch timeout; script loading is bounded; bounded flush failures block reload/purge.
+- The Wallonia caveat contains only the caveat text and is printed by both the HTML sheet and the PDF generator; cached print templates carry caller options.
+- Attachment restore and missing-file warnings are no longer duplicated on the final screen.
+
+## 2026-11-28 — cross-session review findings (offline cache v31)
+
+- Wallonia carries the provisional-date caveat onto the printed sheet; combined Flanders document resolves to the combustion model and 2-year deadline.
+- SW upgrades detect any prior app cache as a baseline, name failed required URLs, and never claim clients for an incomplete cache; all export/print fetches are timeout-bounded.
+- Attachment saves write only the changed field; legacy keys are adopted only when the loaded draft references them; template verification fails closed without SHA-256.
+- Safety-risk must be explicitly negative for the residential remedy exception; logs no longer embed parse exceptions; status changes are announced; restore and bounded-wait failures use the right messages.
+
+## 2026-11-28 — field UX follow-ups (offline cache v30)
+
+- Submit-mode validation is cleared on both success and failure paths; job-abandon paths explicitly invalidate in-flight exports; export contract tests pin guard capture and each branch to its side effect.
+
+## 2026-11-28 — field UX follow-ups (offline cache v29)
+
+- Validation mode is consumed once at the top of `render()` and cannot leak across screens; visibility policy has one exported predicate; generation token advances only when persisted state actually changes, so background flushes no longer cancel exports.
+- Handoff table caption is a real first child; status confirmations restore focus; attachment mutations invalidate in-flight restores; export contract tests pin each guard to its branch.
+
+## 2026-11-28 — field UX follow-ups (offline cache v28)
+
+- Explicit saves cancel the debounced timer; exports snapshot attachments, open popups before awaits, close them on failure, and check the generation token before every side effect.
+- Same-step re-renders restore focus; attachment removal is index-aligned and invalidates completed status; validation has one explicit live/submit mode; history compares the URL itself; the glossary is rendered by the stage owner; the Brussels handoff summary uses localized labels.
+- Remaining hardcoded 44px targets now use `--tap`; offline banner styled; landscape glossary cap uses orientation.
+
+## 2026-11-28 — field UX and accessibility (offline cache v27)
+
+- Glossary is now an in-flow disclosure that closes on navigation/Escape; 320px header wraps instead of overflowing; shared 44px target tokens applied across inputs, links and diagnostic buttons.
+- Paired measurements use fieldset/legend semantics with full accessible names and live verdict announcements; dark-mode diagnostic helper uses the app's theme tokens.
+- One localized export action per region; async exports use an immutable job snapshot and generation token, open print windows synchronously, and require explicit confirmation before marking a printed job issued.
+- Conditional fields re-render immediately with focus preserved; scroll resets on step change; Back/Forward is now real history and honours `lang`; typing validates only entered fields.
+- Persistent offline status, attachment remove/camera actions, Brussels handoff summary/checklist and mobile input attributes added.
+
 ## 2026-11-28 — offline and persistence safety follow-ups (offline cache v26)
 
 - Failed updates notify uncontrolled clients; partial first installs are never marked complete; purge results are reported back to the page.
@@ -51,4 +92,4 @@
 - Fixed the Wallonia orifices declaration in both the print view and the declarative generator; raised phone touch targets and form font sizes.
 - Documented the test prerequisites, the offline cache bump rule, and HTTPS/subpath deployment; centralized recognition patterns and fixed diagnostic, validation, Flanders LPG, and draft-resume edge cases.
 
-Offline cache version: `attesta-v26` (bump `sw.js` whenever a precached asset changes).
+Offline cache version: `attesta-v33` (bump `sw.js` whenever a precached asset changes).

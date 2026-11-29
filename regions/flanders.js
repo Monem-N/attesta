@@ -19,6 +19,9 @@ const whenSolid=d=>/vast/i.test(scalarText(d.fuel));
 export function modelForDocument(document){
   const text=scalarText(document);
   if(/Keuringsrapport/i.test(text)) return 'fl-keuring';
+  // The combined option lists the combustion attestation first: it must resolve
+  // to fl-verbranding, not to the cleaning model via its secondary label.
+  if(/Verbrandingsattest/i.test(text)) return 'fl-verbranding';
   if(/reinigingsattest/i.test(text)) return 'fl-reiniging';
   return 'fl-verbranding';
 }

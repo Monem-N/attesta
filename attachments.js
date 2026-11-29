@@ -53,7 +53,7 @@ function tx(mode,fn){
   }));
 }
 
-export async function saveAttachmentBytes(map,scope=DEFAULT_SCOPE){
+export async function saveAttachmentBytes(map,scope=DEFAULT_SCOPE,changedKey=null){
   await tx('readwrite',store=>{
     // Replace only this draft's set. Another regional draft may have a file
     // with the same name, and its bytes must not be deleted or reused.
@@ -69,16 +69,20 @@ export async function saveAttachmentBytes(map,scope=DEFAULT_SCOPE){
       // Metadata alone cannot identify a re-selected file (two files with the
       // same name/size can have different bytes), so always write the wanted
       // set. The win here is not deleting still-present keys on every change.
-      // Re-selecting a file must always rewrite its bytes: name/size/mtime do
-      // NOT identify content (a regenerated ticket can keep all three).
-      // Still-present keys are not deleted above, which is the real I/O win.
-      for(const [key,files] of wanted)
-        store.put(files.map(f=>({name:f.name,type:f.type,size:f.size,lastModified:f.lastModified,blob:f})),key);
+      // Only the changed field is written. Re-writing every blob on each
+      // selection can exceed the transaction timeout and roll back the NEW
+      // ticket along with all the old ones. Still-present keys are never
+      // deleted above, so this is safe as well as bounded.
+      const toWrite=changedKey
+        ? [...wanted].filter(([key])=>key===storageKey(scope,changedKey))
+        : wanted;
+      for(const [key,files] of toWrite)
+        store.put(files.map(f=>({name:f.name,type:f.type,size:f.size,blob:f})),key);
     };
   });
 }
 
-export async function loadAttachmentBytes(scope=DEFAULT_SCOPE){
+export async function loadAttachmentBytes(scope=DEFAULT_SCOPE,referencedNames=null){
   // readwrite so legacy bare keys can be adopted into this scope in one
   // transaction. Scoped keys always win; a legacy key is rekeyed, never copied.
   const stored=await tx('readwrite',store=>{
@@ -92,6 +96,9 @@ export async function loadAttachmentBytes(scope=DEFAULT_SCOPE){
         // keys untouched so the draft that owns them can claim them later.
         if(scope && scope!==DEFAULT_SCOPE){
           for(const [key,value] of legacy){
+            // Never claim a legacy key the loaded draft does not reference:
+            // it may belong to another client's regional draft on this device.
+            if(referencedNames && !referencedNames.has(key)) continue;
             if(!out.has(key)){
               out.set(key,value);
               store.put(value,storageKey(scope,key));

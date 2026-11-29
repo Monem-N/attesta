@@ -3,6 +3,7 @@
 // printed option per field (exclusive), and opens the browser print dialog.
 import {walloniaComputed} from './regions/wallonia-pdf.js';
 import {MODEL_ASSETS} from './regions/models.js';
+import {fetchWithTimeout} from './fetch-timeout.js';
 import {scalarText} from './input-validation.js';
 import {signatureFor,applySignatureToDocument} from './signature.js';
 
@@ -123,17 +124,32 @@ export function renderWalloniaPrintHtml(state,templateHtml,signature){
 
 export async function openWalloniaPrint(state){
   let res;
-  try{ res=await fetch('wallonia.html'); }
-  catch(e){ throw new Error('print-template-unavailable'); }
-  if(!res.ok) throw new Error('print-template-unavailable');
-  const html=renderWalloniaPrintHtml(state,await res.text(),
+  try{ res=await fetchWithTimeout('wallonia.html',12000,'print-template',{},r=>r.text()); }
+  catch(e){ throw new Error(`print-template-unavailable: ${e?.message||e}`); }
+  const html=renderWalloniaPrintHtml(state,res,
     signatureFor(state.data.signature,{width:600,height:100,lineScale:2.6}));
   // The shipped Wallonia flow is this HTML view, not buildAttestation(), so the
   // generator's audit warning would never reach the technician. Check the
   // reference model here and surface the same missing-pages warning in the print.
   let referenceOk=false;
-  try{ const r=await fetch(MODEL_ASSETS.wallonia.reference); referenceOk=!!(r&&r.ok); }
-  catch(e){ /* reported below */ }
+  try{
+    const r=await fetchWithTimeout(MODEL_ASSETS.wallonia.reference,12000,'template',{},r=>r.arrayBuffer());
+    if(r){
+      const bytes=r;
+      // The print preview must not trust an unverified official model any more
+      // than the PDF generator does.
+      try{
+        const h=await fetchWithTimeout('assets/template-hashes.json',8000,'template-hashes',{},r=>r.json());
+        const hashes=h||null;
+        const expected=hashes?.[MODEL_ASSETS.wallonia.referenceHash];
+        if(expected && globalThis.crypto?.subtle){
+          const digest=await crypto.subtle.digest('SHA-256',bytes);
+          const actual=[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('');
+          referenceOk=actual===expected;
+        }
+      }catch(_e){ /* reported below */ }
+    }
+  }catch(e){ /* reported below */ }
   if(referenceOk) return html;
   const dutch=state.lang==='nl';
   const warning=dutch

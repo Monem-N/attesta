@@ -83,7 +83,7 @@ export function loadProfile() {
     return migrateProfile(JSON.parse(localStorage.getItem(PROFILE_KEY)));
   } catch (e) {
     // Distinguish a corrupt record from an absent one for local diagnosis.
-    console.warn('Could not restore technician profile', e);
+    console.warn('Could not restore technician profile:',e?.name||'parse error');
     return emptyProfile();
   }
 }
@@ -93,7 +93,7 @@ export function saveProfile(profile) {
     localStorage.setItem(PROFILE_KEY, JSON.stringify(normalizeProfile(profile)));
     return true;
   } catch (e) {
-    console.warn('Could not save technician profile', e);
+    console.warn('Could not save technician profile:',e?.name||'storage error');
     return false;
   }
 }
@@ -103,7 +103,7 @@ export function clearProfile() {
     localStorage.removeItem(PROFILE_KEY);
     return true;
   } catch (e) {
-    console.warn('Could not clear technician profile', e);
+    console.warn('Could not clear technician profile:',e?.name||'storage error');
     return false;
   }
 }
