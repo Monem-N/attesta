@@ -1,4 +1,4 @@
-const CACHE='attesta-v33';
+const CACHE='attesta-v34';
 // Installs go into a separate staging cache. The previous release's cache is
 // never mutated during install, so a flaky update cannot destroy offline.
 const ACTIVE=`${CACHE}-staging`;
@@ -150,7 +150,12 @@ self.addEventListener('fetch',e=>{
   // it so navigation falls back to the cached shell instead of hanging.
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),15000);
-  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request,{signal:controller.signal}).then(res=>{
+  // Pages serves assets with max-age=600. Force a network fetch for navigations
+  // so opening the app always gets the current shell; offline falls back to the
+  // cached one. Static assets are already pinned in the precache.
+  const fetchOptions={signal:controller.signal};
+  if(isNavigation) fetchOptions.cache='reload';
+  e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request,fetchOptions).then(res=>{
     if(!res.ok) return isNavigation?caches.match('./index.html'):res;
     if(cacheable){
       const copy=res.clone();

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29 — automatic update on open (offline cache v34)
+
+- Register the worker with `updateViaCache:'none'` and force `update()` on load, `pageshow`, `focus` and `visibilitychange`, so a new deployment is detected despite Pages' 10-minute asset cache.
+- An already-installed worker is activated automatically on a fresh page open after pending saves flush; only the requesting tab reloads on `controllerchange`. Updates that finish mid-session still show the existing prompt.
+- Navigations bypass the HTTP cache (`fetch` with `cache:'reload'`), with the cached shell kept as the offline fallback.
+
 ## 2026-11-29 — line-ending pin fix
 
 - Repinned `checkbox-rects.json` and `br-option-marks.json` to the LF blob hashes git/CI/Pages actually serve (the old pins came from CRLF working copies and broke every live export needing those maps).
@@ -104,4 +110,4 @@
 - Fixed the Wallonia orifices declaration in both the print view and the declarative generator; raised phone touch targets and form font sizes.
 - Documented the test prerequisites, the offline cache bump rule, and HTTPS/subpath deployment; centralized recognition patterns and fixed diagnostic, validation, Flanders LPG, and draft-resume edge cases.
 
-Offline cache version: `attesta-v33` (bump `sw.js` whenever a precached asset changes).
+Offline cache version: `attesta-v34` (bump `sw.js` whenever a precached asset changes).

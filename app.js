@@ -1250,19 +1250,43 @@ window.addEventListener('pagehide',()=>{ void flushPendingSaves(); });
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden') void flushPendingSaves();
 });
+// Only the tab that asks a waiting worker to activate may reload. A global
+// controllerchange listener would reload a different tab in the middle of a job.
+let applyingUpdate=false;
+async function applyWaitingWorker(reg,worker){
+  if(applyingUpdate) return;
+  applyingUpdate=true;
+  try{
+    // Never swap the page while the last keystroke or a ticket write is unflushed.
+    if(!(await flushPendingSaves())){ showUpdatePrompt(reg); return; }
+    navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});
+    if(worker) worker.postMessage({type:'SKIP_WAITING'});
+    else location.reload();
+  }finally{ applyingUpdate=false; }
+}
 if('serviceWorker' in navigator && location.protocol!=='file:'){
   navigator.serviceWorker.addEventListener('message',e=>{
     if(e.data?.type==='INSTALL_FAILED') flashSaveStatus(tr().updateFailed);
     if(e.data?.type==='PURGE_RESULT' && e.data.ok===false) flashSaveStatus(tr().profilePurgePartial);
   });
-  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').then(reg=>{
-    const ask=()=>showUpdatePrompt(reg);
-    if(reg.waiting) ask();
+  // Pages serves sw.js with max-age=600; update() revalidates it on every open
+  // and return so a deployment is noticed without a manual hard reload.
+  const forceUpdate=reg=>{ reg.update().catch(()=>{}); };
+  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+    // A fresh page open has no in-flight edits, so adopt an already-installed
+    // version immediately instead of waiting for a click.
+    if(reg.waiting) void applyWaitingWorker(reg,reg.waiting);
+    forceUpdate(reg);
+    window.addEventListener('pageshow',()=>forceUpdate(reg));
+    window.addEventListener('focus',()=>forceUpdate(reg));
+    document.addEventListener('visibilitychange',()=>{ if(!document.hidden) forceUpdate(reg); });
     reg.addEventListener('updatefound',()=>{
       const worker=reg.installing;
       if(!worker) return;
       worker.addEventListener('statechange',()=>{
-        if(worker.state==='installed' && navigator.serviceWorker.controller) ask();
+        // A version that finishes installing *during* this session must not
+        // swap the page under the technician; offer the reload instead.
+        if(worker.state==='installed' && navigator.serviceWorker.controller) showUpdatePrompt(reg);
       });
     });
   }).catch(e=>{
@@ -1279,21 +1303,7 @@ function showUpdatePrompt(reg){
   // In-flow in the header: a fixed bottom bar covered the Back/Next footer.
   document.querySelector('.head').appendChild(bar);
   $('updateLater').onclick=()=>bar.remove();
-  $('updateReload').onclick=async()=>{
-    // Flush the debounced draft and any in-flight ticket write before the page
-    // goes away; otherwise the last keystroke or attachment bytes are lost.
-    if(!(await flushPendingSaves())){
-      // A timed-out/failed ticket write must not be hidden by an immediate reload.
-      showAttachError(tr().attachStorageError);
-      return;
-    }
-    // Only this tab should reload when the worker activates; registering the
-    // listener earlier would let another tab's update reload this job mid-way.
-    navigator.serviceWorker.addEventListener('controllerchange',()=>location.reload(),{once:true});
-    const worker=reg.waiting;
-    if(worker) worker.postMessage({type:'SKIP_WAITING'});
-    else location.reload();
-  };
+  $('updateReload').onclick=()=>{ void applyWaitingWorker(reg,reg.waiting); };
 }
 // Render immediately; then restore this draft's ticket bytes and re-render if
 // they arrive, so a slow or unavailable IndexedDB can never leave the wizard blank.

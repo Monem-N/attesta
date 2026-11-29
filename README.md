@@ -49,7 +49,7 @@ npm run test:browser
 
 ## Updating offline assets
 
-`sw.js` pins every precached file under `const CACHE='attesta-v33'`. Increment
+`sw.js` pins every precached file under `const CACHE='attesta-v34'`. Increment
 that version whenever any precached asset changes (a module, template, PDF,
 icon, or style sheet); otherwise installed clients keep serving the old cached
 copy and no update prompt appears. The worker deliberately does not call

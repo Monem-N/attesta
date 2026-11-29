@@ -313,12 +313,31 @@ test('app.js persists the prefill flag in drafts and restores it on load',()=>{
   assert.match(appSource,/profileApplied:applied/); // new-attestation persists it into the draft
 });
 
-test('update prompt is dismissible, in-flow, and reloads only on explicit click',()=>{
+test('update prompt is dismissible and in-flow',()=>{
   assert.match(appSource,/document\.querySelector\('\.head'\)\.appendChild\(bar\)/);
   assert.match(appSource,/\$\('updateLater'\)\.onclick=\(\)=>bar\.remove\(\)/);
-  const click=appSource.indexOf("$('updateReload').onclick");
-  const listener=appSource.indexOf("addEventListener('controllerchange'");
-  assert.ok(click>=0&&listener>click,'controllerchange listener must be registered on click');
+  assert.match(appSource,/\$\('updateReload'\)\.onclick=\(\)=>\{ void applyWaitingWorker\(reg,reg\.waiting\); \}/);
+});
+
+test('a waiting worker applies after a flush and only reloads the requesting tab',()=>{
+  const fn=appSource.indexOf('async function applyWaitingWorker');
+  const guard=appSource.indexOf('if(applyingUpdate) return;',fn);
+  const flush=appSource.indexOf('await flushPendingSaves()',fn);
+  const listener=appSource.indexOf("addEventListener('controllerchange'",fn);
+  const skip=appSource.indexOf("postMessage({type:'SKIP_WAITING'})",fn);
+  assert.ok(fn>=0&&guard>fn&&flush>guard&&listener>flush&&skip>listener,
+    'flush first, then a tab-scoped reload listener, then SKIP_WAITING');
+  // An already-installed version is adopted on a fresh open, not on load alone.
+  assert.match(appSource,/if\(reg\.waiting\) void applyWaitingWorker\(reg,reg\.waiting\);/);
+});
+
+test('opening or returning to the app forces an uncached SW update check',()=>{
+  assert.match(appSource,/register\('\.\/sw\.js',\{updateViaCache:'none'\}\)/);
+  assert.match(appSource,/window\.addEventListener\('pageshow',\(\)=>forceUpdate\(reg\)\)/);
+  assert.match(appSource,/window\.addEventListener\('focus',\(\)=>forceUpdate\(reg\)\)/);
+  assert.match(appSource,/if\(!document\.hidden\) forceUpdate\(reg\)/);
+  const sw=fs.readFileSync(path.join(root,'sw.js'),'utf8');
+  assert.match(sw,/if\(isNavigation\) fetchOptions\.cache='reload'/);
 });
 
 test('autosave is debounced and flushed on every exit path',()=>{
