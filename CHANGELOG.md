@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-11-29 — line-ending pin fix
+
+- Repinned `checkbox-rects.json` and `br-option-marks.json` to the LF blob hashes git/CI/Pages actually serve (the old pins came from CRLF working copies and broke every live export needing those maps).
+- Added `.gitattributes` (`eol=lf` for text, `binary` for assets) and normalized the working copies.
+- `tools/browser_verify.py` now asserts every template pin against the staged/committed git blob, so pin drift cannot pass locally and fail in CI again.
+
 ## 2026-11-29 — verification pass
 
 - Added `tools/browser_verify.py` + `npm run test:browser`: prints each region's shipped A4 output in Chromium, compares page counts, official-model labels and page bounds, and checks the 320px wizard UX. Wired into `.github/workflows/browser.yml`.

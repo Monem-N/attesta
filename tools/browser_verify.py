@@ -3,6 +3,7 @@
 Run from the repository root:  python tools/browser_verify.py
 Requires: playwright (Python) + its Chromium browser, PyMuPDF.
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -182,7 +183,26 @@ def verify_ui(browser):
     page.close()
 
 
+def verify_pins_from_git():
+    """Pins must match the bytes git serves, not local CRLF working copies."""
+    print("\n[template hash pins vs git blobs]")
+    pins_path = os.path.join(ROOT, "assets", "template-hashes.json")
+    with open(pins_path, encoding="utf-8") as fh:
+        pins = json.load(fh)
+    for name, expected in pins.items():
+        try:
+            blob = subprocess.check_output(
+                ["git", "show", f":assets/{name}"], cwd=ROOT, stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            check(f"git blob present: {name}", False, "not committed")
+            continue
+        actual = hashlib.sha256(blob).hexdigest()
+        check(f"pin matches served bytes: {name}", actual == expected,
+              f"pin={expected[:12]} blob={actual[:12]}")
+
+
 def main():
+    verify_pins_from_git()
     server = start_server()
     try:
         with sync_playwright() as p:
